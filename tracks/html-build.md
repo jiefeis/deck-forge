@@ -57,7 +57,8 @@ Honor a supplied look or an already confirmed choice. Test it with real content,
 exhibit for a board deck. When the look is open, show three genuinely different one-slide previews
 of the same page. Use a [style preset](../assets/html/style-presets.md), a candidate from the
 [bold HTML catalog](../assets/bold-template-pack/selection-index.json), and a distinct third choice.
-Use the catalog metadata to shortlist and read only each candidate's preview card. After selection,
+Use the catalog metadata to shortlist and read only each candidate's preview card.
+`python scripts/list_templates.py` prints one line per template; add slugs for their full metadata. After selection,
 open that template's `templates/<slug>/design.md` inside the pack. The selected recipe and the
 HTML skeleton supply the implementation. Keep style names, file paths and preview labels off the slides.
 

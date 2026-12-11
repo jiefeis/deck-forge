@@ -25,12 +25,14 @@ on an existing template inherits its real masters, layouts and theme. Deliver th
    a source revision.
 
 ~~~sh
-python scripts/audit_pptx_structure.py manifest project/before.pptx --json -o project/qa/before.json
+python scripts/audit_pptx_structure.py manifest project/before.pptx --json -o scratch/baseline/before.json
 ~~~
 
 Freeze property scope as well as page scope. For example, a title rewrite on physical page 3 needs
 a `scope.json` containing `{"version":1,"rules":[{"id":"rewrite","pages":"3","properties":["text"]}]}`.
-Retain the title's shape identity and unchanged runs. For an explicitly inserted slide use
+Retain the title's shape identity and unchanged runs. A page-level `text` rule permits any text change
+on that page, so it cannot prove only the title changed: record the intended shape IDs and compare the
+before/after manifests for that page. For an explicitly inserted slide use
 `target_pages` or `target_slide_ids` with `order`. The property families are `text`, `typography`,
 `color`, `background`, `geometry`, `shape-tree`, `relationships`, `media-data`, `notes`, `timing`,
 `hidden`, `order` and `other`. Shared layout, master, theme or canvas changes require their own explicit scope.

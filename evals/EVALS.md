@@ -49,12 +49,12 @@ their own Setup sections. To synthesize a basic deck (12 visible pages +
 from pptx import Presentation
 from pptx.util import Inches, Pt
 prs = Presentation()
-for i in range(1, 13):
+for i in range(1, 14):
     slide = prs.slides.add_slide(prs.slide_layouts[5])
     slide.shapes.title.text = f"第 {i} 页 · 业务回顾"
     box = slide.shapes.add_textbox(Inches(1), Inches(2), Inches(8), Inches(3))
     box.text_frame.text = f"要点 {i}：本页包含两行正文，用于最小修改测试。"
-slide._element.set("show", "0")  # hide the last slide (the backup)
+slide._element.set("show", "0")  # hide the 13th slide (the backup)
 prs.save("eval-deck.pptx")
 # Or leave all slides visible and drop the hidden-state assertions from the
 # scenario.

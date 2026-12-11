@@ -3,7 +3,7 @@ name: deck-forge
 description: >-
   Build HTML/PDF slide decks, author and minimally edit native PowerPoint presentations,
   translate or polish slide copy, and compare and visually verify deck versions.
-  Use for slide or PPT requests including 做成幻灯片、改 PPT、套用原母版、翻译 PPT 和逐页核查.
+  Use for slide or PPT requests including 做PPT、做成幻灯片、HTML 演示、改 PPT、套用原母版、翻译 PPT 和逐页核查.
 ---
 
 # Deck Forge
@@ -19,6 +19,8 @@ Read the matching guide. Start with the user's deliverable and how its recipient
 | Translate or polish copy within an existing layout. Check a translation, compare versions, or report visual issues read-only. | [Translation and QA](tracks/translate-and-qa.md) |
 
 An existing PPTX can be authoritative or just source material. If its role and the delivery format are ambiguous, ask whether to preserve it as editable PowerPoint or repurpose its content for HTML/PDF. A real PowerPoint master belongs to the native route. The bundled bold-template pack contains HTML design recipes.
+
+When two rows seem to fit an existing PPTX: named words, objects, styles or new pages on specific slides go native; translating or polishing copy across the deck goes to translation; a request that only compares or reports goes to QA. An editable PowerPoint companion of an HTML deck stays in the HTML guide.
 
 ## Establish the source and scope
 
