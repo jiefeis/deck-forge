@@ -67,6 +67,14 @@ GRAPH_STOP_PREFIXES = SHARED_PREFIXES + (
     "ppt/handoutMasters/",
 )
 SLIDE_REFERENCE_ATTRS = {q("r", attr) for attr in ("id", "embed", "link")}
+IMAGE_REL = NS["r"] + "/image"
+HD_PHOTO_REL = "http://schemas.microsoft.com/office/2007/relationships/hdphoto"
+IMAGE_REFERENCE_TYPES = {
+    q("a", "blip"): (IMAGE_REL,),
+    "{http://schemas.microsoft.com/office/drawing/2016/SVG/main}svgBlip": (IMAGE_REL,),
+    "{http://schemas.microsoft.com/office/drawing/2010/main}imgLayer": (IMAGE_REL, HD_PHOTO_REL),
+}
+ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 
 
 def _canonical_tree_for_fingerprint(element: ET.Element, strip_drawing_text: bool) -> object:
@@ -410,15 +418,20 @@ def build_manifest(path: str | Path, *, chart_text_only: bool = False) -> dict[s
             overrides = defaultdict(list)
             defaults = defaultdict(list)
             if types is not None and types.tag == ct + "Types":
-                for node in types.findall(ct + "Override"):
-                    overrides[node.get("PartName")].append(node.get("ContentType"))
-                for node in types.findall(ct + "Default"):
-                    defaults[node.get("Extension", "").lower()].append(node.get("ContentType"))
+                for tag, attr, entries in (("Override", "PartName", overrides), ("Default", "Extension", defaults)):
+                    for node in types.findall(ct + tag):
+                        key = node.get(attr, "").translate(ASCII_LOWER)
+                        values = entries[key]
+                        mime = node.get("ContentType")
+                        if values and mime != values[0]:
+                            add_integrity_warning("conflicting-content-type",
+                                                  f"Conflicting {tag} content types for {attr} {key!r}", part=types_part)
+                        values.append(mime)
 
             def content_type(part):
                 _, dot, extension = posixpath.basename(part).rpartition(".")
-                fallback = defaults.get(extension.lower(), []) if dot else []
-                values = overrides.get("/" + part, fallback)
+                fallback = defaults.get(extension.translate(ASCII_LOWER), []) if dot else []
+                values = overrides.get("/" + part.translate(ASCII_LOWER), fallback)
                 return (values[0] or "").strip() if len(values) == 1 else None
 
             if content_type(main_part) != "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml":
@@ -587,10 +600,24 @@ def build_manifest(path: str | Path, *, chart_text_only: bool = False) -> dict[s
                             add_integrity_warning("missing-slide-reference",
                                                   f"{slide_part} refers to missing relationship {rid!r}",
                                                   part=slide_part, relationship_id=rid, page=page)
-                        elif node.tag == q("a", "blip") and linked["type"] != NS["r"] + "/image":
+                        elif node.tag in IMAGE_REFERENCE_TYPES and linked["type"] not in IMAGE_REFERENCE_TYPES[node.tag]:
                             add_integrity_warning("invalid-image-relationship",
                                                   f"{slide_part} image {rid!r} has type {linked['type']!r}",
                                                   part=slide_part, relationship_id=rid, page=page)
+                        elif attr == q("r", "embed"):
+                            target = linked["resolved"]
+                            if linked["target_mode"].lower() not in ("", "internal"):
+                                add_integrity_warning("invalid-embed-target-mode",
+                                                      f"{slide_part} embed {rid!r} requires an internal target",
+                                                      part=slide_part, relationship_id=rid, page=page)
+                            elif linked["type"] in (IMAGE_REL, HD_PHOTO_REL) and target in names:
+                                # Missing parts and missing declarations are reported by the package checks above.
+                                mime = content_type(target)
+                                family, _, subtype = (mime or "").partition("/")
+                                if mime and (family.lower() != "image" or not subtype):
+                                    add_integrity_warning("invalid-image-content-type",
+                                                          f"{slide_part} image {rid!r} targets {target} with type {mime!r}",
+                                                          part=slide_part, relationship_id=rid, page=page)
                 layout, layout_root, layout_issue = _layout_info(zf, slide_part, names, roots, slide_rels)
                 if layout_issue:
                     code, message = layout_issue

@@ -14,7 +14,10 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from collections import Counter
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 from urllib.parse import quote
 
 from _copy_review import flagged_phrases
@@ -73,33 +76,44 @@ class Verification:
         self.run("contact-sheet", "make_contact_sheet.py", [*args, "--output", images])
 
 
+def _serve_html_snapshot(path, document):
+    entry = "/" + quote(path.name)
+
+    class Handler(SimpleHTTPRequestHandler):
+        def do_GET(self):
+            if self.path.partition("?")[0] != entry:
+                return super().do_GET()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(document)))
+            self.end_headers()
+            self.wfile.write(document)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=path.parent))
+    Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_port}{entry}"
+
+
 def html_page_count(path, digest, browser_executable):
     from playwright.sync_api import Error, sync_playwright
     import export_pdf
 
-    # Use the exporter's local origin, viewport and startup interval. Relative
-    # scripts can create slides after the HTML document itself has loaded.
+    # Freeze the exact source bytes (including any BOM) before serving them.
+    # A Playwright-fulfilled document loses Chromium's loopback address space.
+    document = path.read_bytes()
+    if hashlib.sha256(document).hexdigest() != digest:
+        raise AuditError("The served HTML does not match the source SHA-256.")
     browser_path = export_pdf.resolve_browser_executable(browser_executable)
-    server, port = export_pdf._start_server(path.parent)
+    server, url = _serve_html_snapshot(path, document)
     try:
         with sync_playwright() as runtime:
             browser = export_pdf.launch_chromium(runtime, browser_path)
             try:
                 page = browser.new_page(viewport={"width": 1920, "height": 1080})
-                errors = []
-                data_types = {"script", "fetch", "xhr"}
-                page.on("pageerror", lambda error: errors.append(f"JavaScript error: {error}"))
-                page.on("requestfailed", lambda req: errors.append(f"failed {req.resource_type} request")
-                        if req.resource_type in data_types else None)
-                page.on("response", lambda res: errors.append(f"HTTP {res.status} for {res.request.resource_type}")
-                        if res.status >= 400 and res.request.resource_type in data_types else None)
-                url = f"http://127.0.0.1:{port}/{quote(path.name)}"
-                # Chromium can strip a BOM from its document response body.
-                # Verify the raw local HTTP response and render those same bytes.
-                document = page.request.get(url)
-                if not document.ok or hashlib.sha256(document.body()).hexdigest() != digest:
-                    raise AuditError("The served HTML does not match the source SHA-256.")
-                page.route(url, lambda route: route.fulfill(response=document), times=1)
+                errors = export_pdf.track_page_errors(page)
                 page.goto(url, wait_until="networkidle")
                 page.add_style_tag(content=export_pdf.EXPORT_CSS)
                 page.wait_for_function("document.fonts.status === 'loaded'")

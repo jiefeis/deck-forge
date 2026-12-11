@@ -132,6 +132,18 @@ class VerifyTests(unittest.TestCase):
         rels = "ppt/slides/_rels/slide1.xml.rels"
         image_ref = b'r:embed="' + rid + b'"'
         link_ref = b'r:id="' + hyperlink_id + b'"'
+        # The SVG image and its raster fallback have independent relationships and types.
+        parts["ppt/media/vector.svg"] = b'<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"/>'
+        blip = b'<a:blip ' + image_ref
+        self.assertIn(blip + b'/>', parts[slide_part])
+        parts[slide_part] = parts[slide_part].replace(blip + b'/>', blip + b'>'
+            b'<a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">'
+            b'<asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" '
+            b'r:embed="svg"/></a:ext></a:extLst></a:blip>')
+        parts[rels] = parts[rels].replace(b'</Relationships>', b'<Relationship Id="svg" '
+            b'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" '
+            b'Target="../media/vector.svg"/></Relationships>')
+        parts[types] = parts[types].replace(b'</Types>', b'<Default Extension="SvG" ContentType="image/svg+xml"/></Types>')
         for name, part, old, new, code in (
             ("no-png-type", types, b'Extension="png"', b'Extension="unused"', "missing-content-type"),
             ("no-embed", slide_part, image_ref, b'r:embed="absent"', "missing-slide-reference"),
@@ -140,6 +152,20 @@ class VerifyTests(unittest.TestCase):
             ("empty-slide-jump", slide_part, link_ref, b'r:id="" action="ppaction://hlinksldjump"', "missing-slide-reference"),
             ("wrong-image-rel", rels, b'/image"', b'/hyperlink"', "invalid-image-relationship"),
             ("no-image-target", rels, b'../media/image1.png', b'../media/absent.png', "missing-relationship-target"),
+            ("binary-image", types, b'</Types>',
+             b'<Override PartName="/ppt/media/image1.png" ContentType="application/octet-stream"/></Types>',
+             "invalid-image-content-type"),
+            ("external-embed", rels, b'Target="../media/image1.png"',
+             b'TargetMode="External" Target="https://example.invalid/image.png"', "invalid-embed-target-mode"),
+            ("binary-svg", types, b'"image/svg+xml"', b'"application/octet-stream"', "invalid-image-content-type"),
+            ("wrong-svg-rel", rels, b'/image" Target="../media/vector.svg"', b'/hyperlink" Target="../media/vector.svg"',
+             "invalid-image-relationship"),
+            ("conflicting-override", types, b'</Types>',
+             b'<Override PartName="/ppt/media/image1.png" ContentType="image/png"/>'
+             b'<Override PartName="/PPT/Media/Image1.PNG" ContentType="image/jpeg"/></Types>',
+             "conflicting-content-type"),
+            ("conflicting-default", types, b'</Types>',
+             b'<Default Extension="PNG" ContentType="image/jpeg"/></Types>', "conflicting-content-type"),
         ):
             with self.subTest(name=name):
                 self.assertIn(old, parts[part])
@@ -153,7 +179,7 @@ class VerifyTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
 
         # Override-only media and an action-only hyperlink need no Default or relationship ID, respectively.
-        override = parts[types].replace(b'<Default Extension="png"', b'<Override PartName="/ppt/media/image1.png"')
+        override = parts[types].replace(b'<Default Extension="png"', b'<Override PartName="/PPT/Media/Image1.PNG"')
         self.assertNotEqual(override, parts[types])
         with zipfile.ZipFile(source, "w") as archive:
             for key, data in parts.items():
