@@ -9,8 +9,9 @@
 the deck is opened in Playwright, entry animations are frozen, and every
 visual element is emitted as a PPTX shape at its measured box — text boxes
 with their inline bold/colour runs, autoshapes for boxes and CSS triangles,
-real tables, and pictures for <svg>/<img>. `--image-only` instead places one
-full-bleed screenshot per slide (pixel-identical, nothing editable).
+real tables, and pictures for <svg>/<img>. Native slide backgrounds reproduce
+solid colours. Use `--image-only` for background images or gradients. This places
+one full-bleed screenshot per slide (pixel-identical, nothing editable).
 
 `diff` compares the source deck's own page renders (`export_pdf.py
 --keep-pngs`) with the PPTX renders (`render_pptx.ps1`) and reports, per page,
@@ -76,19 +77,40 @@ WALK_JS = r"""
 
   const runsOf = el => {
     const runs = [];
-    const walk = (n, bold, color) => {
+    let trailingSpace = false;
+    const endLine = () => {
+      if (!trailingSpace) return;
+      const last = runs[runs.length - 1];
+      last.t = last.t.slice(0, -1);
+      if (!last.t) runs.pop();
+      trailingSpace = false;
+    };
+    const walk = (n, bold, color, whiteSpace) => {
       n.childNodes.forEach(c => {
-        if (c.nodeType === 3) { if (c.nodeValue) runs.push({t: c.nodeValue, b: bold, c: color}); }
+        if (c.nodeType === 3) {
+          let t = c.nodeValue;
+          const collapse = whiteSpace === 'normal' || whiteSpace === 'nowrap';
+          if (collapse) {
+            t = t.replace(/[ \t\r\n\f]+/g, ' ');
+            if (!runs.length || runs[runs.length - 1].t === '\n' || trailingSpace)
+              t = t.replace(/^ /, '');
+          }
+          if (t) {
+            runs.push({t, b: bold, c: color});
+            trailingSpace = collapse && t.endsWith(' ');
+          }
+        }
         else if (c.nodeType === 1) {
-          if (c.tagName === 'BR') { runs.push({t: '\n', b: bold, c: color}); return; }
+          if (c.tagName === 'BR') { endLine(); runs.push({t: '\n', b: bold, c: color}); return; }
           const cs = getComputedStyle(c);
-          walk(c, bold || +cs.fontWeight >= 600, rgb(cs.color) || color);
+          walk(c, bold || +cs.fontWeight >= 600, rgb(cs.color) || color, cs.whiteSpace);
         }
       });
     };
     const cs = getComputedStyle(el);
-    walk(el, +cs.fontWeight >= 600, rgb(cs.color));
-    return runs.filter(r => r.t.trim() !== '' || r.t === '\n');
+    walk(el, +cs.fontWeight >= 600, rgb(cs.color), cs.whiteSpace);
+    endLine();
+    return runs;
   };
 
   const tableOf = (t, box) => {
@@ -164,7 +186,16 @@ WALK_JS = r"""
     kids.forEach(visit);
   };
   [...slide.children].forEach(visit);
-  return items;
+  // Composite solid CSS colours onto the white browser canvas, nearest first.
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.globalCompositeOperation = 'destination-over';
+  for (let el = slide; el; el = el.parentElement) {
+    ctx.fillStyle = getComputedStyle(el).backgroundColor;
+    ctx.fillRect(0, 0, 1, 1);
+  }
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, 1, 1);
+  return {items, background: [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3)};
 }
 """
 
@@ -208,14 +239,14 @@ def extract(html: Path, exe: str | None, image_only: bool, scratch: Path):
                 slides.append({"items": [{"kind": "raster", "png": str(png),
                                           "box": {"x": 0, "y": 0, "w": STAGE_W, "h": STAGE_H}}]})
                 continue
-            items = page.evaluate(WALK_JS, i)
-            for it in items:
+            slide = page.evaluate(WALK_JS, i)
+            for it in slide["items"]:
                 if it["kind"] == "raster":
                     png = scratch / f"s{i + 1:03d}-r{it['ref']}.png"
                     page.locator(f'[data-x2p="{it["ref"]}"]').screenshot(path=str(png), omit_background=True)
                     it["png"] = str(png)
             page.evaluate("document.querySelectorAll('[data-x2p]').forEach(e=>e.removeAttribute('data-x2p'))")
-            slides.append({"items": items})
+            slides.append(slide)
     return slides
 
 
@@ -374,6 +405,10 @@ def build_pptx(slides, out: Path, font: str):
                 "table": add_table, "raster": add_raster}
     for s in slides:
         slide = prs.slides.add_slide(blank)
+        if s.get("background") is not None:
+            fill = slide.background.fill
+            fill.solid()
+            fill.fore_color.rgb = RGBColor(*s["background"])
         for it in s["items"]:
             handlers[it["kind"]](slide, it)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -404,18 +439,29 @@ def cmd_build(a):
 def cmd_diff(a):
     import numpy as np
     from PIL import Image, ImageFilter
+    from audit_rendered_pages import AuditError, indexed_images
     ref_dir, tgt_dir = Path(a.ref_dir), Path(a.target_dir)
-    refs = sorted(ref_dir.glob("slide-*.png"))
-    if not refs:
+    try:
+        refs, targets = indexed_images(ref_dir), indexed_images(tgt_dir)
+    except AuditError as exc:
+        raise SystemExit(str(exc)) from exc
+    if not refs and not targets:
         raise SystemExit(f"no slide-NNN.png in {ref_dir}")
     report, worst = [], 0.0
-    for r in refs:
-        t = tgt_dir / r.name
-        if not t.is_file():
-            report.append({"page": r.name, "missing": True}); continue
+    for index in sorted(refs.keys() | targets.keys()):
+        if index not in targets:
+            report.append({"page": refs[index].name, "missing": True})
+            continue
+        if index not in refs:
+            report.append({"page": targets[index].name, "extra": True})
+            continue
+        r, t = refs[index], targets[index]
         ra = Image.open(r).convert("RGB")
         ta = Image.open(t).convert("RGB")
         if ta.size != ra.size:
+            if ra.width * ta.height != ta.width * ra.height:
+                report.append({"page": r.name, "error": f"aspect ratio differs: {ra.size} vs {ta.size}"})
+                continue
             ta = ta.resize(ra.size, Image.LANCZOS)
         # per-pixel L1 distance over RGB, thresholded
         d = (np.abs(np.asarray(ra, dtype=int) - np.asarray(ta, dtype=int)).sum(axis=2) > a.threshold)
@@ -431,12 +477,14 @@ def cmd_diff(a):
         # keep console output ASCII: Windows consoles decode child output as GBK
         print(f"{'page':<14}{'raw diff':>10}{'solid diff':>12}   (raw ~ rasterisation; solid = layout)")
         for row in report:
-            if row.get("missing"):
-                print(f"{row['page']:<14}{'MISSING':>10}"); continue
+            if "solid_pct" not in row:
+                issue = row.get("error") or ("MISSING" if row.get("missing") else "EXTRA")
+                print(f"{row['page']:<14}{issue:>10}")
+                continue
             flag = "  <-- inspect" if row["solid_pct"] > a.max_solid else ""
             print(f"{row['page']:<14}{row['raw_pct']:>9.2f}%{row['solid_pct']:>11.3f}%{flag}")
         print(f"max solid diff {worst:.3f}% (allowed {a.max_solid}%)")
-    bad = any(r.get("missing") or r.get("solid_pct", 0) > a.max_solid for r in report)
+    bad = any("solid_pct" not in r or r["solid_pct"] > a.max_solid for r in report)
     sys.exit(1 if bad else 0)
 
 

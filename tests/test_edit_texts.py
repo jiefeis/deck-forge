@@ -178,6 +178,18 @@ def run():
     check("后段" in texts3.read_text(encoding="utf-8"),
           "extract: text after an HTML comment not dropped")
 
+    literal = write(tmp, "entities.html", '<section class="slide"><p>Use &lt;summary&gt; &amp; '
+                    '<!-- note -->&lt;tail&gt; <strong>bold &amp; plain</strong> &lt;end&gt;</p></section>')
+    companion = literal.with_suffix(".md")
+    ET.extract(literal, companion, backup=False)
+    fragment = companion.read_text(encoding="utf-8").replace("Use ", "Take ")
+    companion.write_text(fragment, encoding="utf-8")
+    ET.apply(literal, companion, literal, backup=False)
+    para = ET._parse_document(literal).xpath("//p")[0]
+    check(para.text_content() == "Take <summary> & <tail> bold & plain <end>",
+          "round-trip: literal entities in plain text and comment tails survive unrelated edits")
+    check([child.tag for child in para] == ["strong"], "round-trip: only real inline markup becomes elements")
+
     # --- body line starting with '## ' round-trips intact -------------------
     html4 = write(tmp, "deck4.html",
                   SAMPLE.replace("<li>要点一</li>", "<li>## 标题写法</li>"))

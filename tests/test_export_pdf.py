@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -74,6 +75,67 @@ class ExportPdfTests(unittest.TestCase):
         self.assertIn("0 slides found", result.stdout + result.stderr)
         self.assertFalse(pdf.exists())
 
+    def test_failed_reexport_preserves_previous_pdf_and_evidence(self) -> None:
+        from PIL import Image
+        sys.path.insert(0, str(SCRIPT.parent))
+        self.addCleanup(sys.path.pop, 0)
+        import export_pdf
+
+        html, pdf, pngs = self.temp / "deck.html", self.temp / "deck.pdf", self.temp / "pngs"
+        html.write_text(HTML, encoding="utf-8")
+        pdf.write_bytes(b"previous PDF")
+        pngs.mkdir()
+        previous = {"slide-001.png": b"previous page", "slide-009.png": b"old tail",
+                    "slide-cover.png": b"user cover"}
+        for name, data in previous.items():
+            (pngs / name).write_bytes(data)
+        new_page = self.temp / "slide-001.png"
+        Image.new("RGB", (16, 9), "red").save(new_page)
+        with patch.object(export_pdf, "_capture", return_value=[str(new_page)]):
+            for mode in ("conversion error", "invalid PDF", "wrong page count", "publish error"):
+                with self.subTest(mode=mode):
+                    if mode == "conversion error":
+                        failure = patch.object(export_pdf.img2pdf, "convert", side_effect=OSError("conversion"))
+                    elif mode == "invalid PDF":
+                        failure = patch.object(export_pdf.img2pdf, "convert", return_value=b"incomplete")
+                    elif mode == "wrong page count":
+                        wrong = export_pdf.img2pdf.convert([str(new_page)] * 2)
+                        failure = patch.object(export_pdf.img2pdf, "convert", return_value=wrong)
+                    else:
+                        replace = os.replace
+                        def fail_final_publish(src, dst):
+                            if Path(dst) == pdf:
+                                raise PermissionError("locked destination")
+                            return replace(src, dst)
+                        failure = patch.object(os, "replace", side_effect=fail_final_publish)
+                    with failure, self.assertRaises(Exception):
+                        export_pdf.export(html, pdf, 1, keep_pngs=pngs)
+                    self.assertEqual(pdf.read_bytes(), b"previous PDF")
+                    self.assertEqual({p.name: p.read_bytes() for p in pngs.iterdir()}, previous)
+
+    def test_refuses_to_replace_input_html(self) -> None:
+        html = self.temp / "deck.html"
+        html.write_text(HTML, encoding="utf-8")
+        result = self.run_export(html, html)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(html.read_text(encoding="utf-8"), HTML)
+
+    def test_pdf_reports_script_and_data_errors_unless_ignored(self) -> None:
+        html = self.temp / "deck.html"
+        for script, expected in [("fetch('missing.json')", "missing.json"),
+                                 ("throw Error('startup failed')", "startup failed")]:
+            with self.subTest(script=script):
+                pdf = self.temp / f"{expected}.pdf"
+                html.write_text(HTML + f"<script>{script}</script>", encoding="utf-8")
+                failed = self.run_export(html, pdf)
+                self.assertNotEqual(failed.returncode, 0)
+                self.assertFalse(pdf.exists())
+                ignored = self.run_export(html, pdf, "--ignore-resource-errors")
+                self.assertEqual(ignored.returncode, 0, ignored.stdout + ignored.stderr)
+                self.assertTrue(pdf.exists())
+                for result in (failed, ignored):
+                    self.assertIn(expected, result.stdout)
+
     def test_invalid_browser_executable_fails_before_export(self) -> None:
         html = self.temp / "deck.html"
         pdf = self.temp / "deck.pdf"
@@ -92,11 +154,16 @@ class ExportPdfTests(unittest.TestCase):
         pngs.mkdir()
         stale = pngs / "slide-009.png"        # leftover from a "previous run"
         stale.write_bytes(b"stale")
+        protected = ["slide-cover.png", "slide-01.png", "slide-0001.png", "slide-000.png"]
+        for name in protected:
+            (pngs / name).write_bytes(b"user image")
         html.write_text(HTML, encoding="utf-8")
         result = self.run_export(html, pdf, "--keep-pngs", str(pngs))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(sorted(p.name for p in pngs.glob("*.png")),
-                         ["slide-001.png", "slide-002.png"])
+                         sorted(["slide-001.png", "slide-002.png", *protected]))
+        for name in protected:
+            self.assertEqual((pngs / name).read_bytes(), b"user image")
         self.assertFalse(stale.exists())
 
         # Direct chrome-hiding assertion: .deck-controls is a full-viewport

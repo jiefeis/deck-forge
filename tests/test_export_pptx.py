@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -122,6 +123,68 @@ class ExportPptxTests(unittest.TestCase):
         self.assertEqual(len(shapes), 1)
         self.assertEqual(shapes[0].shape_type, MSO_SHAPE_TYPE.PICTURE)
         self.assertEqual((shapes[0].width, shapes[0].height), (prs.slide_width, prs.slide_height))
+
+    def test_native_background_and_white_text(self) -> None:
+        from pptx import Presentation
+        from pptx.enum.dml import MSO_FILL
+
+        self.html.write_text('<main class="deck-stage" style="background:#183048;color:white">'
+                             '<section class="slide" style="background:#242638"><p>Own</p></section>'
+                             '<section class="slide"><p>Inherited</p></section></main>', encoding="utf-8")
+        out = self.temp / "colors.pptx"
+        result = run("build", str(self.html), str(out))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        slides = Presentation(out).slides
+        self.assertEqual(len(slides), 2)
+        for slide, color in zip(slides, ["242638", "183048"]):
+            self.assertEqual(slide.background.fill.type, MSO_FILL.SOLID)
+            self.assertEqual(str(slide.background.fill.fore_color.rgb), color)
+            self.assertEqual(str(slide.shapes[0].text_frame.paragraphs[0].runs[0].font.color.rgb), "FFFFFF")
+
+    def test_inline_whitespace_and_explicit_breaks(self) -> None:
+        from pptx import Presentation
+
+        self.html.write_text('<meta charset="utf-8"><section class="slide"><p>\n  <b>Net</b> <b>sales</b> \n'
+                             '<br>\n  <i>本期 </i>  <b> Q4</b>&nbsp;同比\n  </p></section>', encoding="utf-8")
+        out = self.temp / "spacing.pptx"
+        result = run("build", str(self.html), str(out))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(Presentation(out).slides[0].shapes[0].text, "Net sales\n本期 Q4\xa0同比")
+
+    def test_diff_reports_extra_and_missing_pages_and_ignores_nonpage_files(self) -> None:
+        from PIL import Image
+
+        ref, tgt = self.temp / "ref", self.temp / "tgt"
+        ref.mkdir()
+        tgt.mkdir()
+        for folder, numbers, size in [(ref, (1, 2), (160, 90)), (tgt, (1, 3), (320, 180))]:
+            for number in numbers:
+                Image.new("RGB", size, "white").save(folder / f"slide-{number:03d}.png")
+        (ref / "slide-cover.png").write_bytes(b"personal cover")
+        result = run("diff", str(ref), str(tgt), "--json")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        rows = {r["page"]: r for r in json.loads(result.stdout)["pages"]}
+        self.assertEqual(set(rows), {"slide-001.png", "slide-002.png", "slide-003.png"})
+        self.assertTrue(rows["slide-002.png"]["missing"])
+        self.assertTrue(rows["slide-003.png"]["extra"])
+        self.assertEqual(rows["slide-001.png"]["solid_pct"], 0)
+        (ref / "slide-002.png").unlink()
+        extra_only = run("diff", str(ref), str(tgt))
+        self.assertEqual(extra_only.returncode, 1)
+        self.assertIn("EXTRA", extra_only.stdout)
+        (tgt / "slide-003.png").unlink()
+        self.assertEqual(run("diff", str(ref), str(tgt)).returncode, 0)
+
+    def test_diff_rejects_changed_aspect_ratio(self) -> None:
+        from PIL import Image
+
+        ref, tgt = self.temp / "ref", self.temp / "tgt"
+        for folder, size in [(ref, (160, 90)), (tgt, (160, 100))]:
+            folder.mkdir()
+            Image.new("RGB", size, "white").save(folder / "slide-001.png")
+        result = run("diff", str(ref), str(tgt))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("aspect", result.stdout.lower())
 
     def test_build_uses_http_for_special_filename_and_relative_image(self) -> None:
         from PIL import Image

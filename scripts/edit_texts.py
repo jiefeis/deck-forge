@@ -10,6 +10,7 @@ and updates matching leaves. In-place writes create ``.bak`` files unless
 from __future__ import annotations
 
 import argparse
+from html import escape
 import re
 import shutil
 import sys
@@ -60,10 +61,10 @@ def _write_document(document, path: Path) -> None:
 
 
 def _inner_html(element) -> str:
-    fragments: list[str] = [element.text or ""]
+    fragments: list[str] = [escape(element.text or "", quote=False)]
     for child in element:
         if isinstance(child, etree._Comment):
-            fragments.append(child.tail or "")
+            fragments.append(escape(child.tail or "", quote=False))
         else:
             fragments.append(lhtml.tostring(child, encoding="unicode"))
     return "".join(fragments).strip()
