@@ -43,6 +43,7 @@ Usage:
                       v1/v2 comparison via make_contact_sheet.py /
                       audit_rendered_pages.py. Re-export replaces only unchanged
                       pages recorded in DIR/.deck-forge-pngs.json.
+                      This local manifest detects accidental mixing and can be deliberately forged.
       --ignore-resource-errors  report script, font and asset failures but export anyway
 
 Requires: pip install playwright img2pdf  +  python -m playwright install chromium
@@ -51,6 +52,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import ExitStack, contextmanager
+import hashlib
 import http.server
 import json
 import os
@@ -319,35 +321,37 @@ def _capture(port: int, html_name: str, tmp: Path, scale: int,
 
 
 _PNG_MANIFEST = ".deck-forge-pngs.json"
+_PNG_RECOVERY = ".deck-forge-png-recovery"
 # Exactly the positive page numbers emitted by f"slide-{page:03d}.png".
 _PNG_NAME = re.compile(r"slide-(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2,})\.png")
 
 
-def _owned_png_outputs(directory: Path) -> list[Path]:
+def _owned_png_outputs(directory: Path) -> dict[Path, str]:
     if not directory.exists():
-        return []
+        return {}
     manifest = directory / _PNG_MANIFEST
     advice = "Choose a new or empty directory, or remove the conflicting files."
     hashes = {}
-    owned = []
+    owned = {}
     if manifest.is_symlink() or manifest.exists():
         if not manifest.is_file() or manifest.is_symlink():
             raise ValueError(f"export_pdf: invalid PNG manifest: {manifest}. {advice}")
         try:
-            hashes = json.loads(manifest.read_text(encoding="utf-8"))
+            data = manifest.read_bytes()
+            hashes = json.loads(data.decode("utf-8"))
         except ValueError as exc:
             raise ValueError(f"export_pdf: invalid PNG manifest: {manifest}. {advice}") from exc
         if not isinstance(hashes, dict) or not all(
                 _PNG_NAME.fullmatch(name) and isinstance(digest, str) and re.fullmatch("[0-9a-f]{64}", digest)
                 for name, digest in hashes.items()):
             raise ValueError(f"export_pdf: invalid PNG manifest: {manifest}. {advice}")
-        owned.append(manifest)
+        owned[manifest] = hashlib.sha256(data).hexdigest()
     for page in directory.iterdir():
         if _PNG_NAME.fullmatch(os.path.normcase(page.name)):
             if (page.name not in hashes or page.is_symlink() or not page.is_file()
                     or file_sha256(page) != hashes[page.name]):
                 raise ValueError(f"export_pdf: unowned or changed PNG: {page}. {advice}")
-            owned.append(page)
+            owned[page] = hashes[page.name]
     return owned
 
 
@@ -356,10 +360,12 @@ def _publish_pngs(directory: Path | None, shots: list[str]):
     if directory is None:
         yield
         return
-    directory.parent.mkdir(parents=True, exist_ok=True)
-    # The fixed name also prevents concurrent publishers from sharing backups.
-    stage = ((directory / ".deck-forge-png-recovery") if os.path.ismount(directory)
-             else directory.parent / f".{directory.name}.deck-forge-png-recovery")
+    try:
+        directory.mkdir(parents=True)
+        created_directory = True
+    except FileExistsError:
+        created_directory = False
+    stage = directory / _PNG_RECOVERY
     try:
         stage.mkdir(mode=0o700)
     except FileExistsError as exc:
@@ -367,14 +373,27 @@ def _publish_pngs(directory: Path | None, shots: list[str]):
     with ExitStack() as cleanup:
         cleanup.callback(shutil.rmtree, stage)
         rollback = ExitStack()
+
+        def restore(old: Path, moved: Path) -> None:
+            if os.path.lexists(old):
+                raise FileExistsError(f"export_pdf: PNG rollback destination is in use: {old}")
+            # A move still awaiting verification may contain an editor's last save.
+            if not os.path.lexists(moved):
+                shutil.copy2(stage / old.name, moved)
+            moved.replace(old)
+
         try:
-            if not directory.exists():
-                directory.mkdir()
-                rollback.callback(directory.rmdir)
-            # Recheck after capture while holding the publication directory.
-            for old in _owned_png_outputs(directory):
-                backup = old.replace(stage / old.name)
-                rollback.callback(backup.replace, old)
+            owned = _owned_png_outputs(directory)
+            for old, digest in owned.items():
+                backup = shutil.copy2(old, stage / old.name)
+                if file_sha256(backup) != digest:
+                    raise ValueError(f"export_pdf: changed while backing up: {old}")
+            for old, digest in owned.items():
+                moved = old.replace(stage / f"moved-{old.name}")
+                rollback.callback(restore, old, moved)
+                if moved.is_symlink() or not moved.is_file() or file_sha256(moved) != digest:
+                    raise ValueError(f"export_pdf: changed during PNG publication: {old}")
+                moved.unlink()
             hashes = {}
             staged = stage / "new"
             for shot in shots:
@@ -395,7 +414,10 @@ def _publish_pngs(directory: Path | None, shots: list[str]):
                 rollback.close()
             except BaseException as exc:
                 cleanup.pop_all()
-                raise RuntimeError(f"export_pdf: PNG rollback incomplete. Recover remaining backups in {stage}") from exc
+                raise RuntimeError(f"export_pdf: PNG rollback incomplete. Recover backups in {stage}") from exc
+            cleanup.close()
+            if created_directory:
+                directory.rmdir()
             raise
 
 
@@ -411,6 +433,9 @@ def export(input_html: Path, output_pdf: Path, scale: int,
 
     import pikepdf  # img2pdf dependency
     if keep_pngs is not None:
+        stage = keep_pngs / _PNG_RECOVERY
+        if os.path.lexists(stage):
+            raise FileExistsError(f"export_pdf: PNG publication or recovery already pending: {stage}")
         target = output_pdf.resolve()
         name = os.path.normcase(target.name)
         if target.parent == keep_pngs.resolve() and (name == _PNG_MANIFEST or _PNG_NAME.fullmatch(name)):

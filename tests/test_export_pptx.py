@@ -200,12 +200,15 @@ class ExportPptxTests(unittest.TestCase):
         from PIL import Image
 
         ref, tgt = self.temp / "ref", self.temp / "tgt"
-        for folder, size in [(ref, (160, 90)), (tgt, (160, 100))]:
-            folder.mkdir()
-            Image.new("RGB", size, "white").save(folder / "slide-001.png")
-        result = run("diff", str(ref), str(tgt))
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("aspect", result.stdout.lower())
+        ref.mkdir()
+        tgt.mkdir()
+        Image.new("RGB", (1920, 1080), "white").save(ref / "slide-001.png")
+        for size in ((320, 181), (1920, 1081), (320, 182)):
+            with self.subTest(size=size):
+                Image.new("RGB", size, "white").save(tgt / "slide-001.png")
+                result = run("diff", str(ref), str(tgt))
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("aspect", result.stdout.lower())
 
     def test_diff_accepts_renderer_rounding_in_both_directions(self) -> None:
         from PIL import Image

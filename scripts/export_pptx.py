@@ -463,10 +463,10 @@ def cmd_diff(a):
         ra = Image.open(r).convert("RGB")
         ta = Image.open(t).convert("RGB")
         if ta.size != ra.size:
-            # Project the larger render to the smaller width. Its expected
-            # height may differ by one pixel after integer rounding.
+            # Each rounded height allows (height +/- 0.5) / width. Compare
+            # the intervals with integer arithmetic. Equal widths must match exactly.
             height_error = abs(ra.width * ta.height - ta.width * ra.height)
-            if height_error > max(ra.width, ta.width):
+            if ra.width == ta.width or 2 * height_error > ra.width + ta.width:
                 report.append({"page": r.name, "error": f"aspect ratio differs: {ra.size} vs {ta.size}"})
                 continue
             ta = ta.resize(ra.size, Image.LANCZOS)

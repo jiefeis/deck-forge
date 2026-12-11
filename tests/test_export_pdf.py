@@ -43,7 +43,7 @@ class ExportPdfTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
 
-    def export_fixture(self, colors):
+    def export_fixture(self, colors, pngs=None):
         """Publish real PDF and PNG bytes; only the browser capture is stubbed."""
         from PIL import Image
         sys.path.insert(0, str(SCRIPT.parent))
@@ -56,7 +56,8 @@ class ExportPdfTests(unittest.TestCase):
             shot = self.temp / f"slide-{index:03d}.png"
             Image.new("RGB", (16, 9), color).save(shot)
             shots.append(str(shot))
-        html, pdf, pngs = self.temp / "deck.html", self.temp / "deck.pdf", self.temp / "pngs"
+        html, pdf = self.temp / "deck.html", self.temp / "deck.pdf"
+        pngs = pngs or self.temp / "pngs"
         html.write_text(HTML, encoding="utf-8")
         with patch.object(export_pdf, "_capture", return_value=shots):
             export_pdf.export(html, pdf, 1, keep_pngs=pngs)
@@ -134,11 +135,17 @@ class ExportPdfTests(unittest.TestCase):
                     self.assertEqual(pdf.read_bytes(), old_pdf)
                     self.assertEqual({p.name: p.read_bytes() for p in pngs.iterdir()}, previous)
 
-    def test_failed_rollback_keeps_old_pages_and_names_recovery_directory(self) -> None:
+    def test_failed_rollback_with_one_new_page_locked(self) -> None:
+        self.check_locked_rollback(1)
+
+    def test_failed_rollback_with_two_new_pages_locked(self) -> None:
+        self.check_locked_rollback(2)
+
+    def check_locked_rollback(self, locked_count) -> None:
         pdf, pngs = self.export_fixture(["blue", "green"])
         old_pdf = pdf.read_bytes()
-        old_pages = {p.name: hashlib.sha256(p.read_bytes()).digest() for p in pngs.glob("*.png")}
-        locked_page = pngs / "slide-001.png"
+        previous = {p.name: p.read_bytes() for p in pngs.iterdir()}
+        locked = {pngs / f"slide-{i:03d}.png" for i in range(1, locked_count + 1)}
         replace, unlink = os.replace, os.unlink
         rollback_started = False
 
@@ -147,27 +154,61 @@ class ExportPdfTests(unittest.TestCase):
             if Path(dst) == pdf:
                 rollback_started = True
                 raise PermissionError("old PDF is open")
-            if rollback_started and Path(dst) == locked_page:
+            if rollback_started and Path(dst) in locked:
                 raise PermissionError("new PNG is open")
             return replace(src, dst)
 
         def locked_unlink(path, *args, **kwargs):
-            if rollback_started and Path(path) == locked_page:
+            if rollback_started and Path(path) in locked:
                 raise PermissionError("new PNG is open")
             return unlink(path, *args, **kwargs)
 
         with patch.object(os, "replace", locked_replace), patch.object(os, "unlink", locked_unlink):
-            with self.assertRaises(Exception) as error:
-                self.export_fixture(["red"])
+            with self.assertRaises(RuntimeError) as error:
+                self.export_fixture(["red", "yellow"])
         self.assertTrue(rollback_started)
         self.assertEqual(pdf.read_bytes(), old_pdf)
-        recovery = [d for d in pngs.parent.iterdir() if d.is_dir() and "recover" in d.name.lower()]
-        self.assertEqual(len(recovery), 1, str(error.exception))
-        self.assertIn(str(recovery[0]), str(error.exception))
-        for name, digest in old_pages.items():
-            copies = [pngs / name, *recovery[0].rglob(name)]
-            self.assertTrue(any(p.is_file() and hashlib.sha256(p.read_bytes()).digest() == digest
-                                for p in copies), name)
+        recovery = Path(str(error.exception).split("backups in ")[-1])
+        for name, contents in previous.items():
+            self.assertEqual((recovery / name).read_bytes(), contents, name)
+        self.assertEqual(recovery.parent, pngs)
+        with self.assertRaisesRegex(FileExistsError, "recovery already pending"):
+            self.export_fixture(["red"])
+
+    def test_editor_save_during_move_aborts_and_preserves_changed_bytes(self) -> None:
+        pdf, pngs = self.export_fixture(["blue", "green"])
+        old_pdf = pdf.read_bytes()
+        previous = {p.name: p.read_bytes() for p in pngs.iterdir()}
+        edited = pngs / "slide-002.png"
+        previous[edited.name] = b"editor saved during publication"
+        replace = os.replace
+
+        def editor_save(src, dst):
+            if Path(src) == edited:
+                edited.write_bytes(previous[edited.name])
+            return replace(src, dst)
+
+        with patch.object(os, "replace", editor_save), self.assertRaisesRegex(ValueError, edited.name):
+            self.export_fixture(["red"])
+        self.assertEqual(pdf.read_bytes(), old_pdf)
+        self.assertEqual({p.name: p.read_bytes() for p in pngs.iterdir()}, previous)
+
+    def test_existing_evidence_under_readonly_parent_supports_reexport(self) -> None:
+        parent = self.temp / "shared"
+        pngs = parent / "evidence"
+        pngs.mkdir(parents=True)
+        mkdir = os.mkdir
+
+        def deny_new_sibling(path, *args, **kwargs):
+            if Path(path).parent == parent and not Path(path).exists():
+                raise PermissionError("cannot create a sibling under the read-only parent")
+            return mkdir(path, *args, **kwargs)
+
+        with patch.object(os, "mkdir", deny_new_sibling):
+            self.export_fixture(["blue", "green"], pngs)
+            pdf, _ = self.export_fixture(["red"], pngs)
+        self.assertTrue(pdf.is_file())
+        self.assertEqual({p.name for p in pngs.iterdir()}, {"slide-001.png", ".deck-forge-pngs.json"})
 
     def test_unowned_and_modified_numeric_pages_abort_before_capture(self) -> None:
         pdf, pngs = self.temp / "deck.pdf", self.temp / "pngs"
