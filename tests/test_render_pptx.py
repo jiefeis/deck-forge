@@ -95,6 +95,11 @@ class RenderPptxTests(unittest.TestCase):
             self.assertEqual(manifest["slide_count"], 2)
             self.assertEqual(manifest["hidden_physical_indices"], [2])
             self.assertFalse(manifest["include_hidden"])
+            self.assertEqual(manifest.get("requested_engine"), "auto")
+            application = manifest["actual_application"]
+            self.assertTrue(application["path"] or application["executable_path"])
+            if manifest["engine"] == "powerpoint" and Path(application["executable_path"]).name.lower() == "wpp.exe":
+                self.assertIn("renderer-identity-mismatch", {w["code"] for w in manifest["engine_warnings"]})
             # The .NET SHA-256 helper must agree with an independent hash.
             self.assertEqual(manifest["source_sha256"].lower(), before.lower())
         finally:

@@ -737,8 +737,8 @@ class TransplantPptxSlidesTests(unittest.TestCase):
             )
             ET.SubElement(
                 shape_props,
-                FIXTURE.q(FIXTURE.A_NS, "blip"),
-                {FIXTURE.q(FIXTURE.R_NS, "embed"): "rIdOle"},
+                FIXTURE.q(FIXTURE.P_NS, "oleObj"),
+                {FIXTURE.q(FIXTURE.R_NS, "id"): "rIdOle"},
             )
             return FIXTURE.xml_bytes(root)
 

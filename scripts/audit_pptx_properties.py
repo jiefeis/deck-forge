@@ -67,6 +67,7 @@ COLOR_TAGS = {
 TYPOGRAPHY_TAGS = {
     "rPr", "defRPr", "endParaRPr", "latin", "ea", "cs", "sym", "fontRef", "br",
 }
+EMPTY_TEXT_PROPERTIES = {f"{{{A_NS}}}{tag}" for tag in ("rPr", "endParaRPr", "pPr")}
 GEOMETRY_TAGS = {
     "xfrm", "off", "ext", "chOff", "chExt", "prstGeom", "custGeom",
     "avLst", "gdLst", "ahLst", "cxnLst", "rect", "pathLst", "path",
@@ -362,15 +363,20 @@ def _flatten(
 ) -> Fingerprint:
     result: Fingerprint = {}
 
+    def empty_text_properties(child: ET.Element) -> bool:
+        return (child.tag in EMPTY_TEXT_PROPERTIES and not child.attrib and len(child) == 0
+                and not (child.text or "").strip())
+
     def visit(node: ET.Element, path: str, chain: tuple[str, ...], is_root: bool) -> None:
         current = _local_name(node.tag)
         next_chain = (*chain, current)
         drawing_text = node.tag == f"{{{A_NS}}}t"
         has_text = node.text is not None and (drawing_text or not node.text.isspace())
+        children = [child for child in node if not empty_text_properties(child)]
         # For a new subtree its attributes, text and leaves supply its families.
         # A wrapper introduced to hold a color must not also require typography.
         empty_family = ""
-        if not len(node) and not node.attrib and not has_text:
+        if not children and not node.attrib and not has_text:
             field = "#text" if drawing_text else "#element"
             empty_family = _classify(next_chain, field, drawing_text=drawing_text)
         result[f"{path}/#element"] = (node.tag, empty_family)
@@ -388,7 +394,7 @@ def _flatten(
             result[f"{path}/#text"] = (node.text, _classify(next_chain, "#text", drawing_text=drawing_text))
         counts: Counter[str] = Counter()
         child_order = []
-        for child in node:
+        for child in children:
             if skip_nested_shapes and child.tag in SHAPE_TAGS:
                 continue
             counts[child.tag] += 1

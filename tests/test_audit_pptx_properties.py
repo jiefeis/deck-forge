@@ -123,13 +123,17 @@ class PropertyAuditTests(unittest.TestCase):
 
     def test_empty_drawing_elements_require_their_own_scope(self):
         part = "ppt/slides/slide1.xml"
-        for tag, parent, family in (("spAutoFit", "a:bodyPr", "geometry"),
-                                    ("noFill", "p:spPr", "color"), ("br", "a:p", "typography")):
-            with self.subTest(tag=tag):
+        for tag, parent, family, child in (("spAutoFit", "a:bodyPr", "geometry", None),
+                                          ("noFill", "p:spPr", "color", None), ("br", "a:p", "typography", None),
+                                          ("br", "a:p", "typography", "rPr")):
+            with self.subTest(tag=tag, child=child):
                 FIXTURE.make_pptx(self.target)
                 def add_empty(root):
                     node = root.find(".//" + parent, AUDIT.NS)
-                    node.insert(0, ET.Element(FIXTURE.q(FIXTURE.A_NS, tag)))
+                    added = ET.Element(FIXTURE.q(FIXTURE.A_NS, tag))
+                    if child:
+                        ET.SubElement(added, FIXTURE.q(FIXTURE.A_NS, child))
+                    node.insert(0, added)
                     root.find(".//a:t", AUDIT.NS).text = "New title"
                 rewrite_package(self.target, mutate={part: edit_xml(add_empty)})
                 report = self.audit_with_scope("text")

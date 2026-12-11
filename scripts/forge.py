@@ -254,7 +254,10 @@ def render(qa, name, path, engine, manifest):
                 and (engine == "auto" or engine == receipt["engine"])
                 and all((folder / f"slide-{p:03}.png").is_file() for p in expected))
     qa.record("render-coverage-" + name, "PASS" if verified else "FAIL",
-              engine=receipt["engine"], pages=sorted(rendered))
+              engine=receipt["engine"], requested_engine=engine,
+              actual_application=receipt["actual_application"], pages=sorted(rendered))
+    for warning in receipt["engine_warnings"]:
+        qa.warnings.append(dict(deck=name, check=warning["code"], detail=warning["message"]))
     for warning in receipt.get("layout_warnings", []):
         qa.warnings.append(dict(deck=name, slide=warning["physical_index"], check=warning["code"],
                                 detail=warning))

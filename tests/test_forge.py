@@ -12,8 +12,10 @@ import unittest
 import zipfile
 import xml.etree.ElementTree as ET
 
+from PIL import Image
 from pptx import Presentation
 from pptx.enum.text import MSO_AUTO_SIZE
+from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches
 
 
@@ -88,6 +90,80 @@ class VerifyTests(unittest.TestCase):
         report = json.loads((self.root / "qa/properties.json").read_bytes())
         self.assertEqual({c["property"]: c["authorized"] for c in report["changes"]},
                          {"text": True, "geometry": False})
+
+    def test_text_only_scope_accepts_empty_drawing_properties(self):
+        source, target = self.sources()
+        scope = self.root / "scope.json"
+        scope.write_text('{"version":1,"rules":[{"id":"title","pages":"1","properties":["text"]}]}')
+        for tag in ("rPr", "endParaRPr", "pPr"):
+            with self.subTest(tag=tag):
+                deck = Presentation(source)
+                paragraph = deck.slides[0].shapes[0].text_frame.paragraphs[0]
+                run = paragraph.runs[0]
+                run.text = "Revised title"
+                if tag == "rPr":
+                    run._r.get_or_add_rPr()
+                elif tag == "pPr":
+                    paragraph._p.get_or_add_pPr()
+                else:
+                    paragraph._p.append(OxmlElement("a:endParaRPr"))
+                deck.save(target)
+                result = self.invoke("verify-pptx", target, "--source", source, "--scope", scope,
+                                     "--structural-only", "--out", tag)
+                changes = json.loads((self.root / tag / "properties.json").read_bytes())["changes"]
+                self.assertEqual({c["property"] for c in changes}, {"text"})
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_picture_content_type_and_slide_relationship_references(self):
+        deck = Presentation()
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        png = self.root / "image.png"
+        Image.new("RGB", (2, 2)).save(png)
+        picture = slide.shapes.add_picture(str(png), 0, 0)
+        rid = picture._element.blip_rId.encode()
+        picture.click_action.hyperlink.address = "https://example.invalid/image"
+        hyperlink_id = picture._element.xpath(".//a:hlinkClick")[0].rId.encode()
+        source = self.root / "image.pptx"
+        deck.save(source)
+        with zipfile.ZipFile(source) as archive:
+            parts = {name: archive.read(name) for name in archive.namelist()}
+        types = "[Content_Types].xml"
+        slide_part = "ppt/slides/slide1.xml"
+        rels = "ppt/slides/_rels/slide1.xml.rels"
+        image_ref = b'r:embed="' + rid + b'"'
+        link_ref = b'r:id="' + hyperlink_id + b'"'
+        for name, part, old, new, code in (
+            ("no-png-type", types, b'Extension="png"', b'Extension="unused"', "missing-content-type"),
+            ("no-embed", slide_part, image_ref, b'r:embed="absent"', "missing-slide-reference"),
+            ("no-link", slide_part, image_ref, b'r:link="absent"', "missing-slide-reference"),
+            ("no-id", slide_part, link_ref, b'r:id="absent"', "missing-slide-reference"),
+            ("empty-slide-jump", slide_part, link_ref, b'r:id="" action="ppaction://hlinksldjump"', "missing-slide-reference"),
+            ("wrong-image-rel", rels, b'/image"', b'/hyperlink"', "invalid-image-relationship"),
+            ("no-image-target", rels, b'../media/image1.png', b'../media/absent.png', "missing-relationship-target"),
+        ):
+            with self.subTest(name=name):
+                self.assertIn(old, parts[part])
+                path = self.root / (name + ".pptx")
+                with zipfile.ZipFile(path, "w") as archive:
+                    for key, data in parts.items():
+                        archive.writestr(key, data.replace(old, new) if key == part else data)
+                result = self.invoke("verify-pptx", path, "--structural-only", "--out", name)
+                manifest = json.loads((self.root / name / "manifest.json").read_bytes())
+                self.assertIn(code, {w["code"] for w in manifest["integrity_warnings"]})
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+
+        # Override-only media and an action-only hyperlink need no Default or relationship ID, respectively.
+        override = parts[types].replace(b'<Default Extension="png"', b'<Override PartName="/ppt/media/image1.png"')
+        self.assertNotEqual(override, parts[types])
+        with zipfile.ZipFile(source, "w") as archive:
+            for key, data in parts.items():
+                if key == types:
+                    data = override
+                elif key == slide_part:
+                    data = data.replace(link_ref, b'r:id="" action="ppaction://hlinkshowjump?jump=nextslide"')
+                archive.writestr(key, data)
+        result = self.invoke("verify-pptx", source, "--structural-only", "--out", "override")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_delivery_manifest_rejects_broken_packages(self):
         source, _ = self.sources()

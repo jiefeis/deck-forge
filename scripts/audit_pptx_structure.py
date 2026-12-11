@@ -17,7 +17,7 @@ import sys
 import tempfile
 import zipfile
 import xml.etree.ElementTree as ET
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Iterable, Sequence
 
@@ -66,6 +66,7 @@ GRAPH_STOP_PREFIXES = SHARED_PREFIXES + (
     "ppt/notesMasters/",
     "ppt/handoutMasters/",
 )
+SLIDE_REFERENCE_ATTRS = {q("r", attr) for attr in ("id", "embed", "link")}
 
 
 def _canonical_tree_for_fingerprint(element: ET.Element, strip_drawing_text: bool) -> object:
@@ -238,10 +239,11 @@ def _layout_info(
     zf: zipfile.ZipFile,
     slide_part: str,
     names: set[str],
-    roots: dict[str, ET.Element] | None = None,
+    roots: dict[str, ET.Element],
+    relationships: list[dict[str, str]],
 ) -> tuple[dict[str, str], ET.Element | None, tuple[str, str] | None]:
     layout_part = ""
-    for rel in _relationships(zf, slide_part, names, roots):
+    for rel in relationships:
         if rel["type"].endswith("/slideLayout"):
             layout_part = rel["resolved"]
             break
@@ -338,6 +340,22 @@ def _shared_parts(
     }
 
 
+def _reachable_parts(relationships, names):
+    """Follow internal relationships from the OPC package root, including its .rels parts."""
+    pending = [""]
+    visited = set()
+    while pending:
+        owner = pending.pop()
+        if owner in visited:
+            continue
+        visited.add(owner)
+        if owner:
+            yield owner
+        if owner in relationships:
+            yield _rels_part(owner)
+            pending.extend(rel["resolved"] for rel in relationships[owner] if rel["resolved"] in names)
+
+
 def build_manifest(path: str | Path, *, chart_text_only: bool = False) -> dict[str, object]:
     """Build a JSON-serializable, true-slide-order manifest for ``path``."""
 
@@ -389,29 +407,42 @@ def build_manifest(path: str | Path, *, chart_text_only: bool = False) -> dict[s
             types_part = "[Content_Types].xml"
             ct = "{http://schemas.openxmlformats.org/package/2006/content-types}"
             types = _root_for(zf, types_part, roots) if types_part in names else None
-            main_types = []
+            overrides = defaultdict(list)
+            defaults = defaultdict(list)
             if types is not None and types.tag == ct + "Types":
-                main_types = [node.get("ContentType") for node in types.findall(ct + "Override")
-                              if node.get("PartName") == "/" + main_part]
-                if not main_types:
-                    main_types = [node.get("ContentType") for node in types.findall(ct + "Default")
-                                  if node.get("Extension", "").lower() == "xml"]
-            if main_types != ["application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"]:
+                for node in types.findall(ct + "Override"):
+                    overrides[node.get("PartName")].append(node.get("ContentType"))
+                for node in types.findall(ct + "Default"):
+                    defaults[node.get("Extension", "").lower()].append(node.get("ContentType"))
+
+            def content_type(part):
+                _, dot, extension = posixpath.basename(part).rpartition(".")
+                fallback = defaults.get(extension.lower(), []) if dot else []
+                values = overrides.get("/" + part, fallback)
+                return (values[0] or "").strip() if len(values) == 1 else None
+
+            if content_type(main_part) != "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml":
                 add_integrity_warning("invalid-presentation-content-type",
                                       f"{main_part} must have the PPTX presentation main content type")
 
+            relationships = {}
             for rels_part in sorted(names):
                 folder, filename = posixpath.split(rels_part)
                 if posixpath.basename(folder) != "_rels" or not filename.endswith(".rels"):
                     continue
                 owner = posixpath.join(posixpath.dirname(folder), filename[:-5])
-                for rel in _relationships(zf, owner, names, roots):
+                relationships[owner] = _relationships(zf, owner, names, roots)
+                for rel in relationships[owner]:
                     if rel["target_mode"].lower() == "external":
                         external_relationships.append({"part": owner, **rel})
                     elif rel["resolved"] not in names:
                         add_integrity_warning("missing-relationship-target",
                                               f"{rels_part} refers to missing part {rel['target']!r}",
                                               part=rels_part, relationship_id=rel["id"], target=rel["resolved"])
+
+            for part in _reachable_parts(relationships, names):
+                if not content_type(part):
+                    add_integrity_warning("missing-content-type", f"No unambiguous content type for /{part}", part=part)
 
             presentation = _root_for(zf, main_part, roots)
             if presentation.tag != q("p", "presentation"):
@@ -538,9 +569,29 @@ def build_manifest(path: str | Path, *, chart_text_only: bool = False) -> dict[s
                 if slide_root.tag != q("p", "sld"):
                     add_integrity_warning("invalid-slide-root", f"Invalid slide root in {slide_part}",
                                           part=slide_part, page=page)
-                layout, layout_root, layout_issue = _layout_info(
-                    zf, slide_part, names, roots
-                )
+                slide_rels = relationships.get(slide_part, [])
+                slide_rels_by_id = {rel["id"]: rel for rel in slide_rels}
+                for node in slide_root.iter():
+                    for attr, rid in node.attrib.items():
+                        if attr not in SLIDE_REFERENCE_ATTRS:
+                            continue
+                        # Empty hyperlink IDs can encode a local action (e.g. play media).
+                        if (not rid and attr == q("r", "id")
+                                and node.tag in (q("a", "hlinkClick"), q("a", "hlinkHover"), q("a", "hlinkMouseOver"))
+                                and node.get("action", "").partition("?")[0] in {
+                                    "ppaction://media", "ppaction://hlinkshowjump", "ppaction://customshow",
+                                    "ppaction://ole", "ppaction://macro"}):
+                            continue
+                        linked = slide_rels_by_id.get(rid)
+                        if not rid or linked is None:
+                            add_integrity_warning("missing-slide-reference",
+                                                  f"{slide_part} refers to missing relationship {rid!r}",
+                                                  part=slide_part, relationship_id=rid, page=page)
+                        elif node.tag == q("a", "blip") and linked["type"] != NS["r"] + "/image":
+                            add_integrity_warning("invalid-image-relationship",
+                                                  f"{slide_part} image {rid!r} has type {linked['type']!r}",
+                                                  part=slide_part, relationship_id=rid, page=page)
+                layout, layout_root, layout_issue = _layout_info(zf, slide_part, names, roots, slide_rels)
                 if layout_issue:
                     code, message = layout_issue
                     add_integrity_warning(

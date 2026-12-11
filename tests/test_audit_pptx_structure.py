@@ -187,11 +187,11 @@ def make_pptx(
         "PartName": "/ppt/presentation.xml",
         "ContentType": "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
     })
-    ET.SubElement(
-        content_types,
-        q(CT_NS, "Default"),
-        {"Extension": "xml", "ContentType": "application/xml"},
-    )
+    for extension, content_type in (
+        ("xml", "application/xml"), ("rels", "application/vnd.openxmlformats-package.relationships+xml"),
+        ("png", "image/png"), ("bin", "application/vnd.openxmlformats-officedocument.oleObject"),
+    ):
+        ET.SubElement(content_types, q(CT_NS, "Default"), Extension=extension, ContentType=content_type)
 
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("[Content_Types].xml", xml_bytes(content_types))
