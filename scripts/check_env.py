@@ -74,12 +74,15 @@ def main() -> None:
         print("  ----  python-pptx (optional, only for .pptx input) "
               "-> pip install python-pptx")
 
-    try:
-        import PIL  # noqa: F401
-        print("  OK    Pillow (optional, image/contact-sheet tools)")
-    except Exception:
-        print("  ----  Pillow (optional, image/contact-sheet tools) "
-              "-> pip install Pillow")
+    for mod, pip_name, use in (("PIL", "Pillow", "image/contact-sheet tools"),
+                               ("numpy", "numpy", "export_pptx.py diff"),
+                               ("pypdfium2", "pypdfium2",
+                                "PDF page count, LibreOffice renders")):
+        try:
+            importlib.import_module(mod)
+            print(f"  OK    {pip_name} (optional, {use})")
+        except Exception:
+            print(f"  ----  {pip_name} (optional, {use}) -> pip install {pip_name}")
 
     # Chromium browser binary: surest check is a quick headless launch.
     if ok:

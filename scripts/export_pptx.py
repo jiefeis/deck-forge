@@ -24,7 +24,6 @@ from __future__ import annotations
 import argparse
 from contextlib import ExitStack
 import json
-import os
 import sys
 import tempfile
 from pathlib import Path
@@ -173,15 +172,6 @@ WALK_JS = r"""
 # ---------------------------------------------------------------------------
 # build
 # ---------------------------------------------------------------------------
-def _launch(pw, exe):
-    kw = {}
-    if exe:
-        kw["executable_path"] = exe
-    elif os.environ.get("DECK_FORGE_BROWSER_EXECUTABLE"):
-        kw["executable_path"] = os.environ["DECK_FORGE_BROWSER_EXECUTABLE"]
-    return pw.chromium.launch(**kw)
-
-
 def _show_only(page, i):
     page.evaluate(
         "(i)=>document.querySelectorAll('section.slide, .slide').forEach((s,k)=>{"
@@ -191,14 +181,16 @@ def _show_only(page, i):
 
 def extract(html: Path, exe: str | None, image_only: bool, scratch: Path):
     from playwright.sync_api import sync_playwright
-    from export_pdf import _start_server
+    from export_pdf import _start_server, launch_chromium, resolve_browser_executable
     html = html.resolve()
     slides = []
     with sync_playwright() as pw, ExitStack() as cleanup:
         server, port = _start_server(html.parent)
         cleanup.callback(server.server_close)
         cleanup.callback(server.shutdown)
-        browser = _launch(pw, exe)
+        # Same launch order as PDF export and the HTML audit (explicit path,
+        # managed Chromium, then system Chrome/Edge) so check_env's OK holds here.
+        browser = launch_chromium(pw, resolve_browser_executable(exe))
         cleanup.callback(browser.close)
         page = browser.new_page(viewport={"width": int(STAGE_W), "height": int(STAGE_H)},
                                 device_scale_factor=2)
