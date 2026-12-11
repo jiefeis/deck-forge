@@ -88,16 +88,20 @@ WALK_JS = r"""
     const walk = (n, bold, color, whiteSpace) => {
       n.childNodes.forEach(c => {
         if (c.nodeType === 3) {
-          let t = c.nodeValue;
-          const collapse = whiteSpace === 'normal' || whiteSpace === 'nowrap';
-          if (collapse) {
-            t = t.replace(/[ \t\r\n\f]+/g, ' ');
-            if (!runs.length || runs[runs.length - 1].t === '\n' || trailingSpace)
-              t = t.replace(/^ /, '');
-          }
-          if (t) {
-            runs.push({t, b: bold, c: color});
-            trailingSpace = collapse && t.endsWith(' ');
+          const preLine = whiteSpace === 'pre-line';
+          const collapse = preLine || whiteSpace === 'normal' || whiteSpace === 'nowrap';
+          for (let t of preLine ? c.nodeValue.split(/(\n)/) : [c.nodeValue]) {
+            if (preLine && t === '\n') {
+              endLine();
+            } else if (collapse) {
+              t = t.replace(/[ \t\r\n\f]+/g, ' ');
+              if (!runs.length || runs[runs.length - 1].t === '\n' || trailingSpace)
+                t = t.replace(/^ /, '');
+            }
+            if (t) {
+              runs.push({t, b: bold, c: color});
+              trailingSpace = collapse && t.endsWith(' ');
+            }
           }
         }
         else if (c.nodeType === 1) {
@@ -459,7 +463,10 @@ def cmd_diff(a):
         ra = Image.open(r).convert("RGB")
         ta = Image.open(t).convert("RGB")
         if ta.size != ra.size:
-            if ra.width * ta.height != ta.width * ra.height:
+            # Project the larger render to the smaller width. Its expected
+            # height may differ by one pixel after integer rounding.
+            height_error = abs(ra.width * ta.height - ta.width * ra.height)
+            if height_error > max(ra.width, ta.width):
                 report.append({"page": r.name, "error": f"aspect ratio differs: {ra.size} vs {ta.size}"})
                 continue
             ta = ta.resize(ra.size, Image.LANCZOS)

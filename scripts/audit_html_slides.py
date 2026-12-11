@@ -11,7 +11,8 @@ HARD FAILURES (exit 1) — deterministic bugs in the deliverable:
   - zero slides, or --expect-slides mismatch
   - active slide box is not exactly 1920x1080 at the stage origin
     (the exporter clips that region; anything else exports wrong)
-  - uncaught JavaScript errors, failed asset/fetch/XHR requests, or an errored FontFace
+  - uncaught JavaScript errors, asset/fetch/XHR failures other than request
+    cancellation, or an errored FontFace
   - a --require-font family that did not resolve
   - broken or never-loaded <img>
   - clipped text: glyph rects extending past a clipping ancestor's box on the

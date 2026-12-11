@@ -3,11 +3,15 @@
 
 from __future__ import annotations
 
+import hashlib
+import http.server
+import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -38,6 +42,25 @@ class ExportPdfTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
+
+    def export_fixture(self, colors):
+        """Publish real PDF and PNG bytes; only the browser capture is stubbed."""
+        from PIL import Image
+        sys.path.insert(0, str(SCRIPT.parent))
+        try:
+            import export_pdf
+        finally:
+            sys.path.pop(0)
+        shots = []
+        for index, color in enumerate(colors, 1):
+            shot = self.temp / f"slide-{index:03d}.png"
+            Image.new("RGB", (16, 9), color).save(shot)
+            shots.append(str(shot))
+        html, pdf, pngs = self.temp / "deck.html", self.temp / "deck.pdf", self.temp / "pngs"
+        html.write_text(HTML, encoding="utf-8")
+        with patch.object(export_pdf, "_capture", return_value=shots):
+            export_pdf.export(html, pdf, 1, keep_pngs=pngs)
+        return pdf, pngs
 
     def run_export(self, html: Path, pdf: Path,
                    *extra: str) -> subprocess.CompletedProcess[str]:
@@ -83,12 +106,10 @@ class ExportPdfTests(unittest.TestCase):
 
         html, pdf, pngs = self.temp / "deck.html", self.temp / "deck.pdf", self.temp / "pngs"
         html.write_text(HTML, encoding="utf-8")
-        pdf.write_bytes(b"previous PDF")
-        pngs.mkdir()
-        previous = {"slide-001.png": b"previous page", "slide-009.png": b"old tail",
-                    "slide-cover.png": b"user cover"}
-        for name, data in previous.items():
-            (pngs / name).write_bytes(data)
+        self.export_fixture(["blue", "green"])
+        old_pdf = pdf.read_bytes()
+        (pngs / "slide-cover.png").write_bytes(b"user cover")
+        previous = {p.name: p.read_bytes() for p in pngs.iterdir()}
         new_page = self.temp / "slide-001.png"
         Image.new("RGB", (16, 9), "red").save(new_page)
         with patch.object(export_pdf, "_capture", return_value=[str(new_page)]):
@@ -110,8 +131,92 @@ class ExportPdfTests(unittest.TestCase):
                         failure = patch.object(os, "replace", side_effect=fail_final_publish)
                     with failure, self.assertRaises(Exception):
                         export_pdf.export(html, pdf, 1, keep_pngs=pngs)
-                    self.assertEqual(pdf.read_bytes(), b"previous PDF")
+                    self.assertEqual(pdf.read_bytes(), old_pdf)
                     self.assertEqual({p.name: p.read_bytes() for p in pngs.iterdir()}, previous)
+
+    def test_failed_rollback_keeps_old_pages_and_names_recovery_directory(self) -> None:
+        pdf, pngs = self.export_fixture(["blue", "green"])
+        old_pdf = pdf.read_bytes()
+        old_pages = {p.name: hashlib.sha256(p.read_bytes()).digest() for p in pngs.glob("*.png")}
+        locked_page = pngs / "slide-001.png"
+        replace, unlink = os.replace, os.unlink
+        rollback_started = False
+
+        def locked_replace(src, dst):
+            nonlocal rollback_started
+            if Path(dst) == pdf:
+                rollback_started = True
+                raise PermissionError("old PDF is open")
+            if rollback_started and Path(dst) == locked_page:
+                raise PermissionError("new PNG is open")
+            return replace(src, dst)
+
+        def locked_unlink(path, *args, **kwargs):
+            if rollback_started and Path(path) == locked_page:
+                raise PermissionError("new PNG is open")
+            return unlink(path, *args, **kwargs)
+
+        with patch.object(os, "replace", locked_replace), patch.object(os, "unlink", locked_unlink):
+            with self.assertRaises(Exception) as error:
+                self.export_fixture(["red"])
+        self.assertTrue(rollback_started)
+        self.assertEqual(pdf.read_bytes(), old_pdf)
+        recovery = [d for d in pngs.parent.iterdir() if d.is_dir() and "recover" in d.name.lower()]
+        self.assertEqual(len(recovery), 1, str(error.exception))
+        self.assertIn(str(recovery[0]), str(error.exception))
+        for name, digest in old_pages.items():
+            copies = [pngs / name, *recovery[0].rglob(name)]
+            self.assertTrue(any(p.is_file() and hashlib.sha256(p.read_bytes()).digest() == digest
+                                for p in copies), name)
+
+    def test_unowned_and_modified_numeric_pages_abort_before_capture(self) -> None:
+        pdf, pngs = self.temp / "deck.pdf", self.temp / "pngs"
+        pdf.write_bytes(b"original")
+        pngs.mkdir()
+        for name in ("slide-999.png", "slide-001.png"):
+            with self.subTest(name=name):
+                if name == "slide-001.png":
+                    self.export_fixture(["blue"])
+                conflict = pngs / name
+                conflict.write_bytes(b"hand-edited")
+                old_pdf = pdf.read_bytes()
+                before = {p.name: p.read_bytes() for p in pngs.iterdir()}
+                html = self.temp / "deck.html"
+                html.write_text(HTML, encoding="utf-8")
+                result = self.run_export(html, pdf, "--keep-pngs", str(pngs))
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn(name, result.stderr)
+                self.assertRegex(result.stderr, "empty|new directory")
+                self.assertNotIn("Captured slide", result.stdout)
+                self.assertEqual(pdf.read_bytes(), old_pdf)
+                self.assertEqual({p.name: p.read_bytes() for p in pngs.iterdir()}, before)
+            conflict.unlink(missing_ok=True)
+
+    def test_unwritable_pdf_staging_fails_on_first_attempt(self) -> None:
+        sys.path.insert(0, str(SCRIPT.parent))
+        self.addCleanup(sys.path.pop, 0)
+        import export_pdf
+
+        html, pdf = self.temp / "deck.html", self.temp / "deck.pdf"
+        html.write_text(HTML, encoding="utf-8")
+        pdf.write_bytes(b"previous PDF")
+        mkdir = os.mkdir
+        attempts = []
+
+        def deny_child(path, *args, **kwargs):
+            if Path(path).parent == self.temp:
+                attempts.append(path)
+                raise PermissionError(13, "access denied", str(path))
+            return mkdir(path, *args, **kwargs)
+
+        # Bound the old Windows tempfile retry loop so the regression stays fast.
+        with patch.object(os, "mkdir", deny_child), patch.object(tempfile, "TMP_MAX", 3):
+            with self.assertRaises(OSError) as error:
+                export_pdf.export(html, pdf, 1)
+        self.assertEqual(len(attempts), 1)
+        self.assertIsInstance(error.exception, PermissionError)
+        self.assertIn(str(self.temp), str(error.exception))
+        self.assertEqual(pdf.read_bytes(), b"previous PDF")
 
     def test_refuses_to_replace_input_html(self) -> None:
         html = self.temp / "deck.html"
@@ -136,6 +241,52 @@ class ExportPdfTests(unittest.TestCase):
                 for result in (failed, ignored):
                     self.assertIn(expected, result.stdout)
 
+    def test_cancelled_fetch_with_successful_replacement_passes_audit_and_pdf(self) -> None:
+        replaced = threading.Event()
+
+        class DataServer(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                if self.path == "/pending":
+                    self.wfile.write(b"{")
+                    replaced.wait(10)  # keep the first response in flight until aborted
+                else:
+                    self.wfile.write(b"Final data loaded")
+                    replaced.set()
+
+            def log_message(self, *args):
+                pass
+
+        html, pdf = self.temp / "cancel.html", self.temp / "cancel.pdf"
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), DataServer) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            url = f"http://127.0.0.1:{server.server_port}"
+            html.write_text(HTML + f"""<script>(async () => {{
+                const controller = new AbortController();
+                const pending = await fetch('{url}/pending', {{signal: controller.signal}});
+                await pending.body.getReader().read();
+                controller.abort();
+                const final = await fetch('{url}/final');
+                document.querySelector('h1').textContent = await final.text();
+            }})()</script>""", encoding="utf-8")
+            try:
+                for command in ("audit", "pdf"):
+                    with self.subTest(command=command):
+                        replaced.clear()
+                        if command == "pdf":
+                            result = self.run_export(html, pdf)
+                        else:
+                            result = subprocess.run(
+                                [sys.executable, "-B", str(SCRIPT.with_name("audit_html_slides.py")), str(html)],
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
+                        self.assertTrue(replaced.is_set(), result.stdout + result.stderr)
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            finally:
+                replaced.set()
+                server.shutdown()
+
     def test_invalid_browser_executable_fails_before_export(self) -> None:
         html = self.temp / "deck.html"
         pdf = self.temp / "deck.pdf"
@@ -152,8 +303,8 @@ class ExportPdfTests(unittest.TestCase):
         pdf = self.temp / "deck.pdf"
         pngs = self.temp / "pngs"
         pngs.mkdir()
-        stale = pngs / "slide-009.png"        # leftover from a "previous run"
-        stale.write_bytes(b"stale")
+        self.export_fixture(["blue", "green", "red"])
+        stale = pngs / "slide-003.png"
         protected = ["slide-cover.png", "slide-01.png", "slide-0001.png", "slide-000.png"]
         for name in protected:
             (pngs / name).write_bytes(b"user image")
@@ -165,6 +316,9 @@ class ExportPdfTests(unittest.TestCase):
         for name in protected:
             self.assertEqual((pngs / name).read_bytes(), b"user image")
         self.assertFalse(stale.exists())
+        expected = {name: hashlib.sha256((pngs / name).read_bytes()).hexdigest()
+                    for name in ("slide-001.png", "slide-002.png")}
+        self.assertEqual(json.loads((pngs / ".deck-forge-pngs.json").read_text("utf-8")), expected)
 
         # Direct chrome-hiding assertion: .deck-controls is a full-viewport
         # magenta overlay in the fixture; if EXPORT_CSS failed to hide it,

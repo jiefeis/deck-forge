@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -151,6 +151,27 @@ class ExportPptxTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(Presentation(out).slides[0].shapes[0].text, "Net sales\n本期 Q4\xa0同比")
 
+    def test_css_whitespace_modes_match_browser_inner_text(self) -> None:
+        from pptx import Presentation
+
+        modes = ("normal", "nowrap", "pre", "pre-wrap", "pre-line")
+        sample = "  <b>Net </b> \t <i> sales</i> \n \t\n  next   line"
+        self.html.write_text('<section class="slide">' + "".join(
+            f'<p style="white-space:{mode}">{sample}</p>' for mode in modes) +
+            """<p id="oracle"></p><script>
+            oracle.textContent = encodeURIComponent(JSON.stringify(Array.from(
+                document.querySelectorAll('p:not(#oracle)'), p => p.innerText)));
+            </script></section>""", encoding="utf-8")
+        out = self.temp / "modes.pptx"
+        result = run("build", str(self.html), str(out))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        texts = [sh.text for sh in Presentation(out).slides[0].shapes if sh.has_text_frame]
+        expected = json.loads(unquote(texts.pop()))
+        self.assertEqual(len(texts), len(modes))
+        for mode, actual, browser in zip(modes, texts, expected):
+            with self.subTest(mode=mode):
+                self.assertEqual(actual, browser)
+
     def test_diff_reports_extra_and_missing_pages_and_ignores_nonpage_files(self) -> None:
         from PIL import Image
 
@@ -185,6 +206,19 @@ class ExportPptxTests(unittest.TestCase):
         result = run("diff", str(ref), str(tgt))
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("aspect", result.stdout.lower())
+
+    def test_diff_accepts_renderer_rounding_in_both_directions(self) -> None:
+        from PIL import Image
+
+        ref, tgt = self.temp / "ref", self.temp / "tgt"
+        for folder, size in [(ref, (1920, 1080)), (tgt, (1000, 562))]:
+            folder.mkdir()
+            Image.new("RGB", size, "white").save(folder / "slide-001.png")
+        for a, b in ((ref, tgt), (tgt, ref)):
+            with self.subTest(reference=a.name):
+                result = run("diff", str(a), str(b), "--erode", "1", "--json")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(json.loads(result.stdout)["pages"][0]["solid_pct"], 0)
 
     def test_build_uses_http_for_special_filename_and_relative_image(self) -> None:
         from PIL import Image
