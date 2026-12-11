@@ -104,7 +104,7 @@ controls, modified keys and composition events keep their native keyboard behavi
 | Output | Procedure |
 | --- | --- |
 | HTML | Deliver the entry point with its relative assets and licensed fonts. For one-file output embed the necessary assets. State any actual font or network dependency. |
-| PDF | `python scripts/export_pdf.py project/index.html project/slides.pdf --keep-pngs project/qa-pdf`. The screenshot PDF uses lossless PNG pages. Check the final PDF page count/dimensions, inspect all pages and verify the images use lossless compression (no `/DCTDecode`). `--compact` reduces resolution while preserving lossless compression. |
+| PDF | `python scripts/export_pdf.py project/index.html project/slides.pdf --keep-pngs project/qa-pdf`. The screenshot PDF uses lossless PNG pages. Check the final PDF page count/dimensions, inspect all pages and verify the images use lossless compression (no `/DCTDecode`). `--compact` reduces resolution while preserving lossless compression. `--keep-pngs` replaces only page images it recorded in `.deck-forge-pngs.json`; other numbered `slide-NNN.png` files stop the export, so use a new folder. |
 | Both | Run both checks and hand over the HTML source and its assets alongside the PDF. The PDF contains static page images. |
 | Optional PowerPoint companion to existing HTML | `python scripts/export_pptx.py build project/index.html project/slides.pptx` converts supported elements into native objects. The recipient can edit supported text and tables. SVG charts become pictures and complex text layout can fragment. Choose `--image-only` only when the user wants full-slide images. |
 
