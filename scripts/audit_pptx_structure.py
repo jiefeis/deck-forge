@@ -11,8 +11,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import posixpath
 import re
 import sys
+import tempfile
 import zipfile
 import xml.etree.ElementTree as ET
 from collections import Counter
@@ -33,8 +35,9 @@ from _pptx_common import (  # noqa: E402
     _rels_part,
     _resolve_target,
     _root_for,
-    _shown,
+    file_sha256,
     q,
+    slide_hidden,
 )
 from _pptx_charts import slide_charts  # noqa: E402
 
@@ -341,8 +344,9 @@ def build_manifest(path: str | Path, *, chart_text_only: bool = False) -> dict[s
     pptx = Path(path).expanduser().resolve()
     if not pptx.is_file():
         raise AuditError(f"PPTX not found: {pptx}")
-    package_fingerprint = hashlib.sha256(pptx.read_bytes()).hexdigest()
+    package_fingerprint = file_sha256(pptx)
     integrity_warnings: list[dict[str, object]] = []
+    external_relationships: list[dict[str, str]] = []
 
     def add_integrity_warning(code: str, message: str, **details: object) -> None:
         item: dict[str, object] = {"code": code, "message": message, **details}
@@ -375,7 +379,43 @@ def build_manifest(path: str | Path, *, chart_text_only: bool = False) -> dict[s
             if missing:
                 raise AuditError("missing required PPTX parts: " + ", ".join(missing))
 
-            presentation = _root_for(zf, "ppt/presentation.xml", roots)
+            main_part = "ppt/presentation.xml"
+            office_rels = [rel for rel in _relationships(zf, "", names, roots)
+                           if rel["type"] == NS["r"] + "/officeDocument"]
+            if len(office_rels) != 1 or office_rels[0]["resolved"] != main_part:
+                add_integrity_warning("invalid-office-document-relationship",
+                                      f"_rels/.rels must identify {main_part} as the officeDocument")
+
+            types_part = "[Content_Types].xml"
+            ct = "{http://schemas.openxmlformats.org/package/2006/content-types}"
+            types = _root_for(zf, types_part, roots) if types_part in names else None
+            main_types = []
+            if types is not None and types.tag == ct + "Types":
+                main_types = [node.get("ContentType") for node in types.findall(ct + "Override")
+                              if node.get("PartName") == "/" + main_part]
+                if not main_types:
+                    main_types = [node.get("ContentType") for node in types.findall(ct + "Default")
+                                  if node.get("Extension", "").lower() == "xml"]
+            if main_types != ["application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"]:
+                add_integrity_warning("invalid-presentation-content-type",
+                                      f"{main_part} must have the PPTX presentation main content type")
+
+            for rels_part in sorted(names):
+                folder, filename = posixpath.split(rels_part)
+                if posixpath.basename(folder) != "_rels" or not filename.endswith(".rels"):
+                    continue
+                owner = posixpath.join(posixpath.dirname(folder), filename[:-5])
+                for rel in _relationships(zf, owner, names, roots):
+                    if rel["target_mode"].lower() == "external":
+                        external_relationships.append({"part": owner, **rel})
+                    elif rel["resolved"] not in names:
+                        add_integrity_warning("missing-relationship-target",
+                                              f"{rels_part} refers to missing part {rel['target']!r}",
+                                              part=rels_part, relationship_id=rel["id"], target=rel["resolved"])
+
+            presentation = _root_for(zf, main_part, roots)
+            if presentation.tag != q("p", "presentation"):
+                add_integrity_warning("invalid-presentation-root", f"Invalid presentation root in {main_part}")
             size_element = presentation.find("p:sldSz", NS)
             slide_size = {
                 "cx": int(size_element.get("cx", "12192000"))
@@ -402,6 +442,8 @@ def build_manifest(path: str | Path, *, chart_text_only: bool = False) -> dict[s
                     )
                 rel_by_id.setdefault(rel["id"], rel)
             slide_nodes = presentation.findall("p:sldIdLst/p:sldId", NS)
+            if not slide_nodes:
+                add_integrity_warning("empty-presentation", "Presentation contains zero slides")
             slides: list[dict[str, object]] = []
             seen_ids: set[int | str] = set()
             visible_ordinal = 0
@@ -418,7 +460,7 @@ def build_manifest(path: str | Path, *, chart_text_only: bool = False) -> dict[s
                 relationship_id = slide_node.get(q("r", "id"), "")
                 rel = rel_by_id.get(relationship_id)
                 if rel is None or not rel["resolved"]:
-                    hidden = not _shown(slide_node.get("show"))
+                    hidden = slide_hidden(slide_node.get("show"))
                     if not hidden:
                         visible_ordinal += 1
                     add_integrity_warning(
@@ -457,7 +499,7 @@ def build_manifest(path: str | Path, *, chart_text_only: bool = False) -> dict[s
                     continue
                 slide_part = rel["resolved"]
                 if slide_part not in names:
-                    hidden = not _shown(slide_node.get("show"))
+                    hidden = slide_hidden(slide_node.get("show"))
                     if not hidden:
                         visible_ordinal += 1
                     add_integrity_warning(
@@ -493,6 +535,9 @@ def build_manifest(path: str | Path, *, chart_text_only: bool = False) -> dict[s
                     )
                     continue
                 slide_root = _root_for(zf, slide_part, roots)
+                if slide_root.tag != q("p", "sld"):
+                    add_integrity_warning("invalid-slide-root", f"Invalid slide root in {slide_part}",
+                                          part=slide_part, page=page)
                 layout, layout_root, layout_issue = _layout_info(
                     zf, slide_part, names, roots
                 )
@@ -521,9 +566,7 @@ def build_manifest(path: str | Path, *, chart_text_only: bool = False) -> dict[s
                 # drop them here: peak memory tracks one slide, not the deck.
                 for part in local_parts:
                     roots.pop(part, None)
-                hidden = not (
-                    _shown(slide_node.get("show")) and _shown(slide_root.get("show"))
-                )
+                hidden = slide_hidden(slide_node.get("show"), slide_root.get("show"))
                 if not hidden:
                     visible_ordinal += 1
                 slides.append(
@@ -569,6 +612,7 @@ def build_manifest(path: str | Path, *, chart_text_only: bool = False) -> dict[s
         "slide_order": [slide["slide_id"] for slide in slides],
         "slides": slides,
         "shared_parts": shared_parts,
+        "external_relationships": external_relationships,
         "integrity_ok": not integrity_warnings,
         "integrity_warnings": integrity_warnings,
         "warnings": [item["message"] for item in integrity_warnings],
@@ -1162,9 +1206,17 @@ def _write_output(
     if destination.suffix.casefold() == ".pptx":
         raise AuditError("refusing to write audit output to a .pptx path")
     protected = {path.expanduser().resolve() for path in protected_inputs}
-    if destination in protected:
+    if destination in protected or (destination.exists() and any(destination.samefile(p) for p in protected)):
         raise AuditError("refusing to overwrite an input PPTX")
-    destination.write_text(content, encoding="utf-8", newline="\n")
+    handle = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n",
+                                         dir=destination.parent, delete=False)
+    temporary = Path(handle.name)
+    try:
+        with handle:
+            handle.write(content)
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _add_output_options(parser: argparse.ArgumentParser) -> None:

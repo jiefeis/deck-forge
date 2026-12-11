@@ -17,14 +17,14 @@ import zipfile
 import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
-from typing import Sequence
+from typing import Sequence, Union
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from _pptx_common import AuditError, _parse_xml, _rels_part  # noqa: E402
+from _pptx_common import AuditError, _parse_xml, _rels_part, file_sha256 as _sha256  # noqa: E402
 from audit_pptx_structure import build_manifest  # noqa: E402
 
 
@@ -65,7 +65,7 @@ COLOR_TAGS = {
     "highlight", "fillRef", "lnRef", "effectRef",
 }
 TYPOGRAPHY_TAGS = {
-    "rPr", "defRPr", "endParaRPr", "latin", "ea", "cs", "sym", "fontRef",
+    "rPr", "defRPr", "endParaRPr", "latin", "ea", "cs", "sym", "fontRef", "br",
 }
 GEOMETRY_TAGS = {
     "xfrm", "off", "ext", "chOff", "chExt", "prstGeom", "custGeom",
@@ -80,6 +80,7 @@ TIMING_TAGS = {
 }
 GLOBAL_PROTECTED_PARTS = {"ppt/presProps.xml", "ppt/tableStyles.xml"}
 GLOBAL_PROTECTED_PREFIXES = ("ppt/notesMasters/", "ppt/handoutMasters/")
+Fingerprint = dict[str, tuple[Union[str, tuple[tuple[str, int], ...]], str]]
 
 
 def _local_name(value: str) -> str:
@@ -88,14 +89,6 @@ def _local_name(value: str) -> str:
 
 def _namespace(value: str) -> str:
     return value[1:].split("}", 1)[0] if value.startswith("{") else ""
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _parse_ranges(value: object) -> set[int]:
@@ -127,7 +120,7 @@ def _load_scope(
     if path is None:
         return []
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise AuditError(f"cannot read scope JSON {path}: {exc}") from exc
     if not isinstance(payload, dict) or payload.get("version") != 1:
@@ -344,6 +337,8 @@ def _classify(chain: tuple[str, ...], field: str, *, drawing_text: bool = False)
             return "text"
     if "tbl" in tags:
         return "media-data"
+    if current == "p" and field == "#order":
+        return "typography"
     if current == "t" and field == "#text":
         return "text"
     if tags & COLOR_TAGS:
@@ -364,13 +359,21 @@ def _flatten(
     *,
     skip_nested_shapes: bool,
     skip_show: bool = False,
-) -> dict[str, tuple[str, str]]:
-    result: dict[str, tuple[str, str]] = {}
+) -> Fingerprint:
+    result: Fingerprint = {}
 
     def visit(node: ET.Element, path: str, chain: tuple[str, ...], is_root: bool) -> None:
         current = _local_name(node.tag)
         next_chain = (*chain, current)
         drawing_text = node.tag == f"{{{A_NS}}}t"
+        has_text = node.text is not None and (drawing_text or not node.text.isspace())
+        # For a new subtree its attributes, text and leaves supply its families.
+        # A wrapper introduced to hold a color must not also require typography.
+        empty_family = ""
+        if not len(node) and not node.attrib and not has_text:
+            field = "#text" if drawing_text else "#element"
+            empty_family = _classify(next_chain, field, drawing_text=drawing_text)
+        result[f"{path}/#element"] = (node.tag, empty_family)
         for raw_name, value in sorted(node.attrib.items()):
             local = _local_name(raw_name)
             if skip_show and is_root and local == "show":
@@ -381,36 +384,47 @@ def _flatten(
             if raw_name == "{http://www.w3.org/XML/1998/namespace}space":
                 field = "@xml:space"
             result[f"{path}/{field}"] = (value, _classify(next_chain, field, drawing_text=drawing_text))
-        if node.text is not None and not node.text.isspace():
+        if has_text:
             result[f"{path}/#text"] = (node.text, _classify(next_chain, "#text", drawing_text=drawing_text))
         counts: Counter[str] = Counter()
-        for child in list(node):
+        child_order = []
+        for child in node:
             if skip_nested_shapes and child.tag in SHAPE_TAGS:
                 continue
-            name = _local_name(child.tag)
-            counts[name] += 1
-            visit(child, f"{path}/{name}[{counts[name]}]", next_chain, False)
+            counts[child.tag] += 1
+            child_order.append((child.tag, counts[child.tag]))
+            child_path = f"{path}/{child.tag}[{counts[child.tag]}]"
+            visit(child, child_path, next_chain, False)
+        if len(counts) > 1:
+            result[f"{path}/#order"] = (tuple(child_order), _classify(next_chain, "#order"))
 
-    visit(element, _local_name(element.tag), (), True)
+    visit(element, element.tag, (), True)
     return result
 
 
 def _changed_categories(
-    before: dict[str, tuple[str, str]],
-    after: dict[str, tuple[str, str]],
+    before: Fingerprint,
+    after: Fingerprint,
 ) -> set[str]:
     categories: set[str] = set()
     for key in set(before) | set(after):
-        if before.get(key) == after.get(key):
+        left, right = before.get(key), after.get(key)
+        if left and right and left[0] == right[0]:
             continue
-        if key in before:
-            categories.add(before[key][1])
-        if key in after:
-            categories.add(after[key][1])
+        if key.endswith("/#order"):
+            # Insertions and removals already have a family. Compare only the
+            # order of siblings present on both sides, including soft breaks.
+            if not left or not right:
+                continue
+            common = set(left[0]).intersection(right[0])
+            if ([child for child in left[0] if child in common]
+                    == [child for child in right[0] if child in common]):
+                continue
+        categories.update(item[1] for item in (left, right) if item and item[1])
     return categories
 
 
-def _slide_level(root: ET.Element) -> dict[str, tuple[str, str]]:
+def _slide_level(root: ET.Element) -> Fingerprint:
     clone = ET.fromstring(ET.tostring(root, encoding="utf-8"))
     tree = clone.find("p:cSld/p:spTree", NS)
     if tree is not None:

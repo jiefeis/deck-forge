@@ -240,6 +240,48 @@ class TransplantPptxSlidesTests(unittest.TestCase):
             if name not in changed:
                 self.assertEqual(source_parts[name], output_parts[name], name)
 
+    def test_resave_of_either_input_before_publish_blocks_output(self):
+        for label in ("source", "candidate"):
+            with self.subTest(label=label):
+                source, candidate = self.make_source_and_candidate()
+                live = source if label == "source" else candidate
+                original_manifest = TRANSPLANT.build_manifest
+                calls = []
+                def resave(path):
+                    manifest = original_manifest(path)
+                    calls.append(path)
+                    if len(calls) == 2:
+                        rewrite_package(live, mutate={"ppt/slides/slide3.xml":
+                            lambda data: data.replace(b"Untouched title", b"Saved title")})
+                    return manifest
+                output = self.root / (label + "-out.pptx")
+                with mock.patch.object(TRANSPLANT, "build_manifest", side_effect=resave):
+                    with self.assertRaisesRegex(TRANSPLANT.TransplantError, "(?i)changed"):
+                        TRANSPLANT.transplant(source, candidate, output, [(2, 2)])
+                self.assertFalse(output.exists())
+
+    def test_transient_source_edit_cannot_enter_output_with_original_receipt(self):
+        source, candidate = self.make_source_and_candidate()
+        before = source.read_bytes()
+        original_manifest = TRANSPLANT.build_manifest
+        calls = []
+        def temporary_edit(path):
+            calls.append(path)
+            if len(calls) == 3:
+                # Restore the original bytes before the final live hash check.
+                source.write_bytes(before)
+            manifest = original_manifest(path)
+            if len(calls) == 2:
+                rewrite_package(source, mutate={"ppt/slides/slide3.xml":
+                    lambda data: data.replace(b"Untouched body", b"Transient body")})
+            return manifest
+        output = self.root / "output.pptx"
+        with mock.patch.object(TRANSPLANT, "build_manifest", side_effect=temporary_edit):
+            report = TRANSPLANT.transplant(source, candidate, output, [(2, 2)])
+        self.assertEqual(report["source_sha256"], TRANSPLANT._sha256(before))
+        self.assertEqual(package_parts(output)["ppt/slides/slide3.xml"],
+                         package_parts(source)["ppt/slides/slide3.xml"])
+
     def test_image_relationship_id_is_remapped_by_type_and_payload_hash(self) -> None:
         source, candidate = self.make_source_and_candidate()
         source_manifest = FIXTURE.AUDIT.build_manifest(source)

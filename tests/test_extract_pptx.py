@@ -150,6 +150,12 @@ class ExtractPptxTests(unittest.TestCase):
         )
         self.assertTrue(all(isinstance(v, int) for v in item["bbox"].values()))
 
+    def test_visible_only_honors_presentation_and_slide_flags(self):
+        deck = Presentation(self.pptx_path)
+        deck.slides._sldIdLst[0].set("show", "false")
+        deck.save(self.pptx_path)
+        self.assertEqual([slide["number"] for slide in self._extract(visible_only=True)], [3])
+
     def test_hidden_slide_id_layout_canvas_and_true_order(self):
         slides = self._extract()
 

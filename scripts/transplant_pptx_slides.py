@@ -28,10 +28,12 @@ import json
 import os
 import posixpath
 import re
+import shutil
 import sys
 import tempfile
 import zipfile
 from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import Sequence
 
@@ -48,6 +50,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+from _pptx_common import file_sha256
 from audit_pptx_structure import AuditError, build_manifest  # noqa: E402
 
 
@@ -608,6 +611,74 @@ def _xml_bytes(root: etree._Element) -> bytes:
     )
 
 
+@contextmanager
+def _frozen_package(path: Path):
+    # Office may replace or rewrite the live file while validation runs.
+    handle = tempfile.NamedTemporaryFile(suffix=".pptx", delete=False)
+    snapshot = Path(handle.name)
+    try:
+        with handle, path.open("rb") as source:
+            shutil.copyfileobj(source, handle)
+        try:
+            manifest = build_manifest(snapshot)
+        except AuditError as exc:
+            raise TransplantError(str(exc)) from exc
+        with zipfile.ZipFile(snapshot) as archive:
+            yield archive, manifest
+    finally:
+        try:
+            snapshot.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _check_manifests(source_manifest, candidate_manifest, require_equal_counts):
+    if not source_manifest["integrity_ok"]:
+        raise TransplantError(
+            "SOURCE manifest has integrity warnings: "
+            + "; ".join(
+                str(item) for item in source_manifest["integrity_warnings"]
+            )
+        )
+    if not candidate_manifest["integrity_ok"]:
+        raise TransplantError(
+            "CANDIDATE manifest has integrity warnings: "
+            + "; ".join(
+                str(item) for item in candidate_manifest["integrity_warnings"]
+            )
+        )
+    if source_manifest["slide_size"] != candidate_manifest["slide_size"]:
+        raise TransplantError("SOURCE and CANDIDATE slide sizes differ")
+    if require_equal_counts and (
+        source_manifest["slide_count"] != candidate_manifest["slide_count"]
+    ):
+        raise TransplantError(
+            "--pages requires equal SOURCE and CANDIDATE slide counts; "
+            "use explicit --map values when physical orders differ"
+        )
+
+    # A slide part shared by two physical pages means editing one page would
+    # silently edit the other; the authorization boundary cannot hold.
+    for label, manifest in (
+        ("SOURCE", source_manifest),
+        ("CANDIDATE", candidate_manifest),
+    ):
+        part_owners: dict[str, list[int]] = {}
+        for page, slide in enumerate(manifest["slides"], 1):
+            part_owners.setdefault(str(slide["part"]), []).append(page)
+        shared_parts = {
+            part: pages for part, pages in part_owners.items() if len(pages) > 1
+        }
+        if shared_parts:
+            raise TransplantError(
+                f"{label} has slide parts shared by multiple physical pages: "
+                + "; ".join(
+                    f"{part} -> pages {pages}"
+                    for part, pages in sorted(shared_parts.items())
+                )
+            )
+
+
 def transplant(
     source_path: Path,
     candidate_path: Path,
@@ -655,70 +726,21 @@ def transplant(
     if len(source_pages) != len(set(source_pages)):
         raise TransplantError("each source physical page may be selected only once")
 
-    try:
-        source_manifest = build_manifest(source_path)
-        candidate_manifest = build_manifest(candidate_path)
-    except AuditError as exc:
-        raise TransplantError(str(exc)) from exc
-    if not source_manifest["integrity_ok"]:
-        raise TransplantError(
-            "SOURCE manifest has integrity warnings: "
-            + "; ".join(
-                str(item) for item in source_manifest["integrity_warnings"]
-            )
+    with _frozen_package(source_path) as (source, source_manifest), _frozen_package(
+        candidate_path
+    ) as (candidate, candidate_manifest):
+        _check_manifests(source_manifest, candidate_manifest, require_equal_counts)
+        source_slides = source_manifest["slides"]
+        candidate_slides = candidate_manifest["slides"]
+        source_title_counts = Counter(
+            str(slide["title"]) for slide in source_slides if slide["title"]
         )
-    if not candidate_manifest["integrity_ok"]:
-        raise TransplantError(
-            "CANDIDATE manifest has integrity warnings: "
-            + "; ".join(
-                str(item) for item in candidate_manifest["integrity_warnings"]
-            )
+        candidate_title_counts = Counter(
+            str(slide["title"]) for slide in candidate_slides if slide["title"]
         )
-    if source_manifest["slide_size"] != candidate_manifest["slide_size"]:
-        raise TransplantError("SOURCE and CANDIDATE slide sizes differ")
-    if require_equal_counts and (
-        source_manifest["slide_count"] != candidate_manifest["slide_count"]
-    ):
-        raise TransplantError(
-            "--pages requires equal SOURCE and CANDIDATE slide counts; "
-            "use explicit --map values when physical orders differ"
-        )
+        replacements: dict[str, bytes] = {}
+        mapping_reports: list[dict[str, object]] = []
 
-    # A slide part shared by two physical pages means editing one page would
-    # silently edit the other; the authorization boundary cannot hold.
-    for label, manifest in (
-        ("SOURCE", source_manifest),
-        ("CANDIDATE", candidate_manifest),
-    ):
-        part_owners: dict[str, list[int]] = {}
-        for page, slide in enumerate(manifest["slides"], 1):
-            part_owners.setdefault(str(slide["part"]), []).append(page)
-        shared_parts = {
-            part: pages for part, pages in part_owners.items() if len(pages) > 1
-        }
-        if shared_parts:
-            raise TransplantError(
-                f"{label} has slide parts shared by multiple physical pages: "
-                + "; ".join(
-                    f"{part} -> pages {pages}"
-                    for part, pages in sorted(shared_parts.items())
-                )
-            )
-
-    source_slides = source_manifest["slides"]
-    candidate_slides = candidate_manifest["slides"]
-    source_title_counts = Counter(
-        str(slide["title"]) for slide in source_slides if slide["title"]
-    )
-    candidate_title_counts = Counter(
-        str(slide["title"]) for slide in candidate_slides if slide["title"]
-    )
-    replacements: dict[str, bytes] = {}
-    mapping_reports: list[dict[str, object]] = []
-
-    with zipfile.ZipFile(source_path, "r") as source, zipfile.ZipFile(
-        candidate_path, "r"
-    ) as candidate:
         # build_manifest already decompressed and CRC-checked both inputs above
         # (it calls testzip and raises on failure), so only the duplicate-entry
         # and unsafe-member-path gates are still needed here. OUTPUT is written
@@ -986,12 +1008,13 @@ def transplant(
                     "audit_pptx_properties.py against the baseline with the "
                     "authorized scope",
                 ],
-                # build_manifest hashes the whole package it opens; reuse those
-                # digests instead of re-reading three files end to end.
                 "source_sha256": source_manifest["package_fingerprint"],
                 "candidate_sha256": candidate_manifest["package_fingerprint"],
                 "output_sha256": temporary_manifest["package_fingerprint"],
             }
+            for label, path in (("source", source_path), ("candidate", candidate_path)):
+                if file_sha256(path) != report[label + "_sha256"]:
+                    raise TransplantError(f"{label.upper()} changed during transplant: {path}")
             if overwrite:
                 os.replace(temporary_path, output_path)
             else:

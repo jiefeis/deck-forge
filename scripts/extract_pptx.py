@@ -21,6 +21,12 @@ import json
 import math
 import os
 import sys
+from pathlib import Path
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+from _pptx_common import slide_hidden
 
 try:
     from pptx import Presentation
@@ -204,12 +210,9 @@ def _shape_metadata(record):
     }
 
 
-def is_slide_hidden(slide):
+def is_slide_hidden(slide, presentation_show=None):
     """Return whether the source slide is explicitly marked not to show."""
-    show_value = slide._element.get("show")
-    if show_value is None:
-        return False
-    return str(show_value).strip().lower() in {"0", "false", "off", "no"}
+    return slide_hidden(presentation_show, slide._element.get("show"))
 
 
 def get_image(shape, slide_num):
@@ -249,8 +252,9 @@ def _extract_pptx(file_path, output_dir=".", visible_only=False):
 
     # python-pptx iterates the p:sldIdLst relationship order, which is the
     # presentation's true slide order rather than slideN.xml filename order.
-    for slide_num, slide in enumerate(prs.slides, start=1):
-        hidden = is_slide_hidden(slide)
+    entries = prs.slides._sldIdLst.sldId_lst
+    for slide_num, (entry, slide) in enumerate(zip(entries, prs.slides), start=1):
+        hidden = is_slide_hidden(slide, entry.get("show"))
         if hidden:
             hidden_slide_numbers.append(slide_num)
             if visible_only:

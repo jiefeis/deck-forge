@@ -18,19 +18,11 @@ from pathlib import Path
 from urllib.parse import quote
 
 from _copy_review import flagged_phrases
-from _pptx_common import AuditError, NS, _relationships, _rels_part, _root_for, _shown, q
+from _pptx_common import AuditError, NS, _relationships, _rels_part, _root_for, _shown, file_sha256 as sha256, q
 from audit_pptx_structure import parse_slide_ranges
 
 
 SCRIPTS = Path(__file__).resolve().parent
-
-
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def flags(name, values):
@@ -102,9 +94,13 @@ def html_page_count(path, digest, browser_executable):
                 page.on("response", lambda res: errors.append(f"HTTP {res.status} for {res.request.resource_type}")
                         if res.status >= 400 and res.request.resource_type in data_types else None)
                 url = f"http://127.0.0.1:{port}/{quote(path.name)}"
-                response = page.goto(url, wait_until="networkidle")
-                if not response or not response.ok or hashlib.sha256(response.body()).hexdigest() != digest:
-                    raise AuditError("The HTML loaded by Chromium does not match the source SHA-256.")
+                # Chromium can strip a BOM from its document response body.
+                # Verify the raw local HTTP response and render those same bytes.
+                document = page.request.get(url)
+                if not document.ok or hashlib.sha256(document.body()).hexdigest() != digest:
+                    raise AuditError("The served HTML does not match the source SHA-256.")
+                page.route(url, lambda route: route.fulfill(response=document), times=1)
+                page.goto(url, wait_until="networkidle")
                 page.add_style_tag(content=export_pdf.EXPORT_CSS)
                 page.wait_for_function("document.fonts.status === 'loaded'")
                 page.wait_for_timeout(1200)

@@ -13,6 +13,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
+from _pptx_common import slide_hidden
 
 NS = {
     "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
@@ -97,8 +98,7 @@ def part_rels(zf: zipfile.ZipFile, part: str) -> list[tuple[str, str]]:
     return out
 
 
-def slide_order(zf: zipfile.ZipFile) -> list[str]:
-    pres = parse_xml(zf.read("ppt/presentation.xml"))
+def _slide_entries(zf: zipfile.ZipFile, pres: ET.Element) -> list[tuple[str, str | None]]:
     rels = parse_xml(zf.read("ppt/_rels/presentation.xml.rels"))
     rel_map: dict[str, str] = {}
     for rel in rels.findall("rel:Relationship", NS):
@@ -112,13 +112,18 @@ def slide_order(zf: zipfile.ZipFile) -> list[str]:
         if resolved.startswith("ppt/slides/"):
             rel_map[rel_id] = resolved
 
-    order: list[str] = []
+    order = []
     for sld in pres.findall("./p:sldIdLst/p:sldId", NS):
         rel_id = sld.get(q("r", "id"))
         if not rel_id or rel_id not in rel_map:
             raise KeyError(f"slide relationship {rel_id!r} is missing")
-        order.append(rel_map[rel_id])
+        order.append((rel_map[rel_id], sld.get("show")))
     return order
+
+
+def slide_order(zf: zipfile.ZipFile) -> list[str]:
+    presentation = parse_xml(zf.read("ppt/presentation.xml"))
+    return [part for part, _ in _slide_entries(zf, presentation)]
 
 
 def shape_text(shape: ET.Element) -> str:
@@ -252,7 +257,12 @@ def collect_slides(
     zf: zipfile.ZipFile,
     slides: list[str],
     size: tuple[int, int],
+    presentation_flags: list[str | None] | None = None,
 ) -> list[SlideInfo]:
+    if presentation_flags is None:
+        entries = _slide_entries(zf, parse_xml(zf.read("ppt/presentation.xml")))
+        flags_by_part = dict(entries)
+        presentation_flags = [flags_by_part.get(part) for part in slides]
     root_cache: dict[str, ET.Element] = {}
     marker_cache: dict[str, PartMarkers] = {}
 
@@ -319,7 +329,7 @@ def collect_slides(
             SlideInfo(
                 physical_number=physical_number,
                 part=slide_part,
-                hidden=not xml_bool(slide_root.get("show"), default=True),
+                hidden=slide_hidden(presentation_flags[physical_number - 1], slide_root.get("show")),
                 direct=slide_markers.direct,
                 native_sources=tuple(native_sources),
                 inherited_manual_sources=tuple(inherited_manual),
@@ -399,8 +409,9 @@ def audit_open_pptx(
         failures.append(f"ZIP integrity failed at {bad_zip}")
 
     presentation = parse_xml(zf.read("ppt/presentation.xml"))
-    ordered_parts = slide_order(zf)
-    records = collect_slides(zf, ordered_parts, slide_size(presentation))
+    slide_entries = _slide_entries(zf, presentation)
+    records = collect_slides(zf, [part for part, _ in slide_entries], slide_size(presentation),
+                             [show for _, show in slide_entries])
     scoped = numbered_scope(records, args.numbering)
     expected = expected_numbers(scoped, args.numbering)
 

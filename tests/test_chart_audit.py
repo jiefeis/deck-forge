@@ -97,6 +97,14 @@ class ChartAuditTests(unittest.TestCase):
         report = self.audit("cache-workbook-mismatch")
         self.assertTrue(any(f.get("cell") == "A2" for f in report["violations"]))
 
+    def test_chart_location_honors_presentation_hidden_flag(self):
+        make_deck(self.path, preface=True)
+        deck = Presentation(self.path)
+        deck.slides._sldIdLst[1].set("show", "0")
+        deck.save(self.path)
+        loc = self.audit()["charts"][0]["locations"][0]
+        self.assertEqual((loc["page"], loc["hidden"]), (2, True))
+
     def test_sparse_blank_points_and_optional_point_count(self):
         self.change(SHEET, lambda r: r.find(".//x:c[@r='B2']", NS).getparent().remove(
             r.find(".//x:c[@r='B2']", NS)), workbook=True)

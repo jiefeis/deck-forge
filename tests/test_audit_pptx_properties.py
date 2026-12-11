@@ -121,6 +121,54 @@ class PropertyAuditTests(unittest.TestCase):
         self.assertFalse(blocked["ok"])
         self.assertTrue(allowed["ok"])
 
+    def test_empty_drawing_elements_require_their_own_scope(self):
+        part = "ppt/slides/slide1.xml"
+        for tag, parent, family in (("spAutoFit", "a:bodyPr", "geometry"),
+                                    ("noFill", "p:spPr", "color"), ("br", "a:p", "typography")):
+            with self.subTest(tag=tag):
+                FIXTURE.make_pptx(self.target)
+                def add_empty(root):
+                    node = root.find(".//" + parent, AUDIT.NS)
+                    node.insert(0, ET.Element(FIXTURE.q(FIXTURE.A_NS, tag)))
+                    root.find(".//a:t", AUDIT.NS).text = "New title"
+                rewrite_package(self.target, mutate={part: edit_xml(add_empty)})
+                report = self.audit_with_scope("text")
+                self.assertEqual(properties(report), {"text", family})
+                self.assertFalse(report["ok"])
+                self.assertTrue(self.audit_with_scope("text", family)["ok"])
+
+    def test_soft_break_position_matters_but_xml_indentation_does_not(self):
+        part = "ppt/slides/slide1.xml"
+        def add_break(index):
+            def change(root):
+                p = root.find(".//a:p", AUDIT.NS)
+                p.insert(index, ET.Element(FIXTURE.q(FIXTURE.A_NS, "br")))
+            return edit_xml(change)
+        rewrite_package(self.source, mutate={part: add_break(0)})
+        rewrite_package(self.target, mutate={part: add_break(1)})
+        self.assertEqual(properties(AUDIT.audit_properties(self.source, self.target)), {"typography"})
+        self.target.write_bytes(self.source.read_bytes())
+        rewrite_package(self.target, mutate={part: edit_xml(ET.indent)})
+        self.assertTrue(AUDIT.audit_properties(self.source, self.target)["ok"])
+
+    def test_reordered_empty_geometry_nodes_are_detected(self):
+        def geometry(children):
+            def change(root):
+                props = root.find(".//p:spPr", AUDIT.NS)
+                geom = ET.SubElement(props, FIXTURE.q(FIXTURE.A_NS, "custGeom"))
+                for tag in children:
+                    ET.SubElement(geom, FIXTURE.q(FIXTURE.A_NS, tag))
+            return edit_xml(change)
+        part = "ppt/slides/slide1.xml"
+        rewrite_package(self.source, mutate={part: geometry(["avLst", "gdLst"])})
+        rewrite_package(self.target, mutate={part: geometry(["gdLst", "avLst"])})
+        self.assertEqual(properties(AUDIT.audit_properties(self.source, self.target)), {"geometry"})
+
+    def test_scope_accepts_utf8_bom(self):
+        scope = self.root / "scope.json"
+        scope.write_text('{"version":1,"rules":[]}', encoding="utf-8-sig")
+        self.assertTrue(AUDIT.audit_properties(self.source, self.target, scope_path=scope)["ok"])
+
     def test_typography_color_background_and_geometry_are_distinct(self) -> None:
         cases = {
             "typography": edit_xml(

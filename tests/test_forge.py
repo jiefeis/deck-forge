@@ -9,8 +9,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
+import xml.etree.ElementTree as ET
 
 from pptx import Presentation
+from pptx.enum.text import MSO_AUTO_SIZE
 from pptx.util import Inches
 
 
@@ -71,6 +74,57 @@ class VerifyTests(unittest.TestCase):
         self.assertIn(("structure", "FAIL"), [(c["check"], c["status"]) for c in report["checks"]])
         invalid = self.invoke("verify-pptx", target, "--target-language", "en", "--structural-only")
         self.assertEqual(invalid.returncode, 2)
+
+    def test_text_only_scope_rejects_autofit_change_on_same_page(self):
+        source, target = self.sources()
+        deck = Presentation(target)
+        deck.slides[0].shapes[0].text_frame.auto_size = MSO_AUTO_SIZE.NONE
+        deck.save(target)
+        scope = self.root / "scope.json"
+        scope.write_text('{"version":1,"rules":[{"id":"title","pages":"1","properties":["text"]}]}')
+        result = self.invoke("verify-pptx", target, "--source", source, "--scope", scope,
+                             "--structural-only", "--out", "qa")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        report = json.loads((self.root / "qa/properties.json").read_bytes())
+        self.assertEqual({c["property"]: c["authorized"] for c in report["changes"]},
+                         {"text": True, "geometry": False})
+
+    def test_delivery_manifest_rejects_broken_packages(self):
+        source, _ = self.sources()
+        with zipfile.ZipFile(source) as archive:
+            parts = {n: archive.read(n) for n in archive.namelist()}
+        p = "ppt/presentation.xml"
+        def no_slides(data):
+            tree = ET.fromstring(data)
+            tree.find("{*}sldIdLst").clear()
+            return ET.tostring(tree)
+        def missing_image(data):
+            tree = ET.fromstring(data)
+            ET.SubElement(tree, tree[0].tag, Id="extra", Target="../media/missing.png",
+                          Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image")
+            return ET.tostring(tree)
+        for name, part, replacement in (
+            ("missing-root-rels", "_rels/.rels", None),
+            ("missing-office-document", "_rels/.rels", lambda d: d.replace(b"/officeDocument\"", b"/other\"")),
+            ("main-type", "[Content_Types].xml", lambda d: d.replace(b"presentation.main+xml", b"other+xml")),
+            ("missing-image", "ppt/slides/_rels/slide1.xml.rels", missing_image),
+            ("zero-slides", p, no_slides),
+            ("slide-root", "ppt/slides/slide1.xml", lambda d: d.replace(b"p:sld", b"p:other")),
+            ("presentation-root", p, lambda d: d.replace(b"p:presentation", b"p:other")),
+        ):
+            with self.subTest(name=name):
+                broken = self.root / (name + ".pptx")
+                with zipfile.ZipFile(broken, "w") as output:
+                    for n, data in parts.items():
+                        if n != part:
+                            output.writestr(n, data)
+                        elif replacement is not None:
+                            output.writestr(n, replacement(data))
+                result = self.invoke("verify-pptx", broken, "--structural-only", "--out", name)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                checks = {c["check"]: c["status"] for c in json.loads(result.stdout)["checks"]}
+                self.assertEqual(checks["manifest"], "FAIL")
+                self.assertFalse(json.loads((self.root / name / "manifest.json").read_bytes())["integrity_ok"])
 
     def test_html_protected_markup_even_when_pixels_match(self):
         src, dest = self.root / "original.html", self.root / "edited.html"

@@ -106,6 +106,23 @@ class PreflightTests(unittest.TestCase):
         self.assertIsNone(result["source"]["page_count"])
         self.assertIn("HTTP 404", checks["page-count"]["reason"])
 
+    def test_bom_html_uses_raw_bytes_and_detects_a_resave(self):
+        path = self.root / "deck.html"
+        path.write_text('<section class="slide"></section>', encoding="utf-8-sig")
+        before = hashlib.sha256(path.read_bytes()).hexdigest()
+        with patch.object(forge.Verification, "run", self.environment_ok):
+            result, _ = self.in_process(path, "bom", expected=0)
+        self.assertEqual((result["source"]["sha256"], result["source"]["page_count"]), (before, 1))
+
+        def resave(qa, name, script, args):
+            path.write_text('<section class="slide">edited</section>', encoding="utf-8-sig")
+            return self.environment_ok(qa, name, script, args)
+        with patch.object(forge.Verification, "run", resave):
+            result, checks = self.in_process(path, "stale-html")
+        self.assertEqual(result["source"]["sha256"], before)
+        self.assertEqual(checks["inputs-unchanged"]["status"], "FAIL")
+        self.assertEqual(checks["page-count"]["status"], "FAIL")
+
     def test_browser_option_reaches_both_environment_and_html_count(self):
         path = self.root / "deck.html"
         path.write_text('<section class="slide"></section>', encoding="utf-8")

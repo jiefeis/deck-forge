@@ -14,7 +14,7 @@ from lxml import etree
 
 from _chart_workbook import (Workbook, checked_zip, part_content_type, range_bounds, range_cells,
                              xml_part)
-from _pptx_common import AuditError, NS, _relationships, _shown, q
+from _pptx_common import AuditError, NS, _relationships, slide_hidden, q
 
 
 CHART_TYPES = {
@@ -82,7 +82,7 @@ def _inventory(archive, names, types, report):
                     chart_parts.add(rel["resolved"])
 
     presentation = xml_part(archive, "ppt/presentation.xml", read_only=True)
-    page_by_rid = {node.get(q("r", "id")): page for page, node in enumerate(
+    page_by_rid = {node.get(q("r", "id")): (page, node.get("show")) for page, node in enumerate(
         presentation.findall("p:sldIdLst/p:sldId", NS), 1)}
     pages = {rel["resolved"]: page_by_rid[rel["id"]] for rel in rels.get("ppt/presentation.xml", [])
              if rel["type"].endswith("/slide") and rel["id"] in page_by_rid}
@@ -102,7 +102,8 @@ def _inventory(archive, names, types, report):
                 matches = [rel for rel in relationships if rel["id"] == rid]
                 loc = {"part": owner, "relationship_id": rid}
                 if owner in pages:
-                    loc.update(page=pages[owner], hidden=not _shown(root.get("show")))
+                    page, presentation_show = pages[owner]
+                    loc.update(page=page, hidden=slide_hidden(presentation_show, root.get("show")))
                 frame = next(data.iterancestors(q("p", "graphicFrame")), None)
                 if frame is not None:
                     props = frame.find("p:nvGraphicFramePr/p:cNvPr", NS)
