@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -9,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 import xml.etree.ElementTree as ET
 
@@ -20,6 +23,8 @@ from pptx.util import Inches
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import forge
 
 
 class VerifyTests(unittest.TestCase):
@@ -47,6 +52,59 @@ class VerifyTests(unittest.TestCase):
         boxes[0].text = "全面赋能"
         deck.save(target)
         return source, target
+
+    def verify_new_deck(self, deck, *images):
+        target, output = self.root / "new.pptx", self.root / "qa"
+        deck.save(target)
+
+        def render(qa, name, path, engine, manifest):
+            folder = qa.directory / name
+            folder.mkdir()
+            self.assertEqual(len(manifest["slides"]), len(images))
+            for page, image in enumerate(images, 1):
+                image.save(folder / f"slide-{page:03}.png")
+            return "powerpoint"
+
+        stdout = io.StringIO()
+        with patch.object(forge, "render", render), contextlib.redirect_stdout(stdout):
+            code = forge.main(["verify-pptx", str(target), "--out", str(output), "--json"])
+        self.assertEqual(code, 0, stdout.getvalue())
+        report = json.loads((output / "report.json").read_bytes())
+        self.assertEqual(report, json.loads(stdout.getvalue()))
+        self.assertEqual(report["status"], "PASS")
+        return report["warnings"]
+
+    def test_new_deck_blank_render_with_text_warns(self):
+        deck = Presentation()
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        slide.shapes.add_textbox(0, 0, Inches(4), Inches(1)).text = "Sales"
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        slide.shapes.add_table(1, 1, 0, 0, Inches(4), Inches(1)).table.cell(0, 0).text = "Total"
+        warnings = self.verify_new_deck(deck, Image.new("RGB", (8, 8), "white"),
+                                        Image.new("RGB", (8, 8), "black"))
+        for page, coverage in ((1, "near-white-coverage"), (2, "near-black-coverage")):
+            with self.subTest(page=page):
+                self.assertEqual({w["check"] for w in warnings if w["deck"] == "target" and w["slide"] == page},
+                                 {"blank-render-with-text", coverage, "low-variance-coverage"})
+
+    def test_new_deck_solid_transition_is_advisory(self):
+        deck = Presentation()
+        deck.slides.add_slide(deck.slide_layouts[6])
+        warnings = self.verify_new_deck(deck, Image.new("RGB", (8, 8), "navy"))
+        self.assertEqual([w["check"] for w in warnings], ["low-variance-coverage"])
+
+    def test_new_deck_multicolour_render_is_not_blank(self):
+        deck = Presentation()
+        for text in ("Sales", "Costs"):
+            slide = deck.slides.add_slide(deck.slide_layouts[6])
+            slide.shapes.add_textbox(0, 0, Inches(4), Inches(1)).text = text
+        normal = Image.new("RGB", (8, 8), "white")
+        normal.paste("navy", (0, 0, 4, 8))
+        # Red and this shade of green both have luminance 76.
+        equal_luminance = Image.new("RGB", (8, 8), "red")
+        equal_luminance.paste((0, 130, 0), (0, 0, 4, 8))
+        warnings = self.verify_new_deck(deck, normal, equal_luminance)
+        self.assertEqual([(w["slide"], w["check"]) for w in warnings], [(2, "low-variance-coverage")])
 
     def test_scope_resolves_slide_ids_and_flags_copy(self):
         source, target = self.sources()

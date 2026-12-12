@@ -344,6 +344,31 @@ def verify_pptx(args, qa):
         if args.backup_map:
             qa.run("backup-pixels", "audit_rendered_pages.py", [*common,
                    *flags("--page-map", args.backup_map)], structured=True)
+    else:
+        from PIL import Image
+        import audit_rendered_pages as pixels
+
+        for slide in target["slides"]:
+            page = slide["page"]
+            path = qa.directory / "target" / f"slide-{page:03}.png"
+            with Image.open(path) as image, image.convert("RGBA") as rgba:
+                metrics = pixels.image_metrics(rgba, white_level=pixels.DEFAULT_WHITE_LEVEL,
+                                               black_level=pixels.DEFAULT_BLACK_LEVEL)
+                # Distinct colours can have identical luminance. Check the visible RGB channels.
+                with pixels._visible_rgb(rgba) as rgb:
+                    solid = all(lo == hi for lo, hi in rgb.getextrema())
+            has_text = any(str(box.get("text", "")).strip() for box in
+                           (*slide.get("text_boxes", ()), *slide.get("table_text_boxes", ())))
+            if has_text and solid:
+                qa.warnings.append(dict(deck="target", slide=page, check="blank-render-with-text",
+                                        detail="slide has text objects in XML but rendered as a single solid "
+                                               "colour; inspect for invisible or obscured text"))
+            risks = pixels.detect_solid_risks(
+                None, metrics, solid_pixel_ratio=pixels.DEFAULT_SOLID_PIXEL_RATIO,
+                low_variance=pixels.DEFAULT_LOW_VARIANCE, brightness_jump=pixels.DEFAULT_BRIGHTNESS_JUMP,
+                variance_drop_ratio=pixels.DEFAULT_VARIANCE_DROP_RATIO)
+            for risk in risks:
+                qa.warnings.append(dict(deck="target", slide=page, check=risk["code"], detail=risk["message"]))
 
 
 def parser():
