@@ -3,19 +3,22 @@
 
 ``extract`` assigns stable ``data-text-id`` values to editable text leaves and
 writes their inner HTML to a Markdown companion. ``apply`` reads that companion
-and updates matching leaves. In-place writes create ``.bak`` files unless
-``--no-backup`` is used.
+and rejects duplicate or unknown IDs before writing. In-place writes create
+``.bak``, ``.bak.1``, ... backups unless ``--no-backup`` is used.
 """
 
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from html import escape
+import os
 import re
 import shutil
 import sys
 from pathlib import Path
-from typing import Sequence
+from typing import NoReturn, Sequence
+from uuid import uuid4
 
 try:
     from lxml import etree
@@ -41,10 +44,62 @@ TEXT_CONTAINER_TAGS = frozenset(
 )
 
 
+def _fail(message: str) -> NoReturn:
+    print(f"edit_texts: {message}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    return a.resolve() == b.resolve() or (a.exists() and b.exists() and a.samefile(b))
+
+
+def _check_paths(html: Path, texts: Path, output: Path | None = None) -> None:
+    if _same_file(texts, html) or (output is not None and _same_file(texts, output)):
+        _fail(f"texts file conflicts with the HTML input or output: {texts}")
+    target = (output or texts).resolve()
+    backup = html.with_suffix(html.suffix + ".bak")
+
+    def numbered(path: Path) -> bool:
+        return path.suffix[1:].isdigit() and path.with_suffix("") == backup
+
+    if _same_file(target, backup) or numbered(target) or (
+            target.exists() and target.stat().st_nlink > 1 and any(
+                numbered(p) and _same_file(p, target) for p in backup.parent.iterdir())):
+        _fail(f"output conflicts with an HTML backup: {target}")
+
+
+@contextmanager
+def _temporary_for(path: Path):
+    temporary = path.parent / f".edit-texts-{uuid4().hex}.tmp"
+    temporary.touch(mode=0o600, exist_ok=False)
+    try:
+        yield temporary
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def _make_backup(path: Path) -> Path:
-    destination = path.with_suffix(path.suffix + ".bak")
-    shutil.copy2(path, destination)
-    return destination
+    base = path.with_suffix(path.suffix + ".bak")
+    with _temporary_for(path) as temporary:
+        # Copy bytes only: inheriting a Windows read-only flag would block unlink.
+        shutil.copyfile(path, temporary)
+        destination = base
+        number = 0
+        while True:
+            try:
+                os.link(temporary, destination)
+                return destination
+            except FileExistsError:
+                number += 1
+                destination = base.with_name(f"{base.name}.{number}")
+
+
+def _write_atomic(path: Path, content: str) -> None:
+    with _temporary_for(path) as temporary:
+        temporary.write_text(content, encoding="utf-8")
+        if os.name != "nt" and path.exists():
+            shutil.copymode(path, temporary)
+        temporary.replace(path)
 
 
 def _parse_document(path: Path):
@@ -57,7 +112,7 @@ def _write_document(document, path: Path) -> None:
         encoding="unicode",
         doctype="<!DOCTYPE html>",
     )
-    path.write_text(rendered, encoding="utf-8")
+    _write_atomic(path, rendered)
 
 
 def _inner_html(element) -> str:
@@ -107,8 +162,10 @@ def _next_text_id(slide_number: int, ordinal: int, used: set[str]) -> tuple[str,
 
 
 def extract(html_path: Path, texts_path: Path, backup: bool = True) -> None:
+    html_path, texts_path = html_path.resolve(), texts_path.resolve()
+    _check_paths(html_path, texts_path)
     document = _parse_document(html_path)
-    used_ids = set(document.xpath("//*[@data-text-id]/@data-text-id"))
+    used_ids = set(_elements_by_text_id(document))
     output = [
         f"# Editable text - {html_path.stem}",
         "# Edit content below each marker. Keep marker comments unchanged.",
@@ -144,7 +201,7 @@ def extract(html_path: Path, texts_path: Path, backup: bool = True) -> None:
     if backup:
         print(f"  Backup: {_make_backup(html_path)}")
     _write_document(document, html_path)
-    texts_path.write_text("\n".join(output), encoding="utf-8")
+    _write_atomic(texts_path, "\n".join(output))
     print(f"  Extracted {count} editable strings -> {texts_path}")
     print(f"  Stamped data-text-id into {html_path} (re-saved).")
 
@@ -157,22 +214,30 @@ def _clean_text_block(block: str) -> str:
 def _parse_texts(text: str) -> dict[str, str]:
     matches = list(MARKER_RE.finditer(text))
     result: dict[str, str] = {}
+    duplicates: set[str] = set()
     for index, match in enumerate(matches):
         end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
         text_id = match.group(1)
         if text_id in result:
-            print(f"  WARN: duplicate marker '{text_id}' in texts file (last one wins)")
+            duplicates.add(text_id)
+            continue
         result[text_id] = _clean_text_block(text[match.end():end])
+    if duplicates:
+        _fail("duplicate markers in texts file: " + ", ".join(sorted(duplicates)))
     return result
 
 
 def _elements_by_text_id(document) -> dict[str, object]:
     result: dict[str, object] = {}
+    duplicates: set[str] = set()
     for element in document.xpath("//*[@data-text-id]"):
         text_id = element.get("data-text-id")
         if text_id in result:
-            print(f"  WARN: duplicate data-text-id '{text_id}' in HTML (last one wins)")
+            duplicates.add(text_id)
+            continue
         result[text_id] = element
+    if duplicates:
+        _fail("duplicate data-text-id in HTML: " + ", ".join(sorted(duplicates)))
     return result
 
 
@@ -182,31 +247,27 @@ def apply(
     out_path: Path,
     backup: bool = True,
 ) -> None:
+    html_path, out_path = html_path.resolve(), out_path.resolve()
+    _check_paths(html_path, texts_path, out_path)
     document = _parse_document(html_path)
     requested = _parse_texts(texts_path.read_text(encoding="utf-8"))
     elements = _elements_by_text_id(document)
-    changed = 0
-    missing: list[str] = []
+    missing = requested.keys() - elements.keys()
+    if missing:
+        _fail("IDs not found in HTML: " + ", ".join(sorted(missing)))
 
+    changed = 0
     for text_id, replacement in requested.items():
-        element = elements.get(text_id)
-        if element is None:
-            print(f"  WARN: id '{text_id}' not found in HTML (skipped)")
-            missing.append(text_id)
-            continue
+        element = elements[text_id]
         if _inner_html(element) != replacement:
             _replace_inner_html(element, replacement)
             changed += 1
 
-    if backup and out_path == html_path:
+    if backup and _same_file(out_path, html_path):
         print(f"  Backup: {_make_backup(html_path)}")
     _write_document(document, out_path)
-    suffix = f", {len(missing)} id(s) missing" if missing else ""
-    print(f"  Applied {changed} change(s){suffix} -> {out_path}")
+    print(f"  Applied {changed} change(s) -> {out_path}")
     print("  Now re-run: export_pdf.py <deck.html>")
-    if missing:
-        print(f"  WARNING: {len(missing)} edit(s) NOT applied (ids not found)")
-        raise SystemExit(2)
 
 
 def _existing_file(value: str) -> Path:

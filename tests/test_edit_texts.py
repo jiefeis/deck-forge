@@ -12,11 +12,13 @@ Or under pytest if installed:         python -m pytest tests/
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True  # keep the skill dir clean (no scripts/__pycache__)
 
@@ -157,7 +159,7 @@ def run():
     check(len(new_ids) == 1 and new_ids[0] not in ("s01t01", "s01t02", "s01t03"),
           "re-extract: inserted leaf gets a fresh non-conflicting id")
 
-    # --- apply with a missing id: warns and exits 2 -------------------------
+    # --- apply with a missing id: abort before writing anything -------------
     texts.write_text(new + "\n<!-- deck-forge:id=zz99 -->\n没有这个块\n",
                      encoding="utf-8")
     code = 0
@@ -166,8 +168,73 @@ def run():
     except SystemExit as e:
         code = e.code
     check(code == 2, "apply: exits 2 when an edit references a missing id")
-    check((tmp / "deck.out3.html").exists(),
-          "apply: output still written before the missing-id exit")
+    check(not (tmp / "deck.out3.html").exists(),
+          "apply: no partial output written on a missing id")
+
+    source = '<section class="slide"><p data-text-id="a">old</p></section>'
+    edit = "<!-- deck-forge:id=a -->\nnew\n"
+    missing = edit + "<!-- deck-forge:id=missing -->\none\n"
+
+    def rejected(label, *args, deck=source, copy=edit, ids=()):
+        with tempfile.TemporaryDirectory(dir=tmp) as folder:
+            root = Path(folder)
+            original = write(root, "d.html", deck)
+            write(root, "d.html.bak", "first backup")
+            write(root, "out.html", "previous output")
+            write(root, "t.md", copy)
+            (root / "alias").hardlink_to(original)
+            before = {p.name: p.read_bytes() for p in root.iterdir()}
+            result = subprocess.run([sys.executable, "-B", "-X", "utf8", ET.__file__, *args],
+                                    cwd=root, capture_output=True, encoding="utf-8")
+            check(result.returncode == 2 and all(i in result.stderr for i in ids)
+                  and before == {p.name: p.read_bytes() for p in root.iterdir()}, label)
+
+    rejected("apply: missing id leaves HTML and backup alone", "apply", "d.html", "t.md",
+             copy=missing, ids=("missing",))
+    rejected("apply: report all missing ids and preserve existing output",
+             "apply", "d.html", "t.md", "out.html",
+             copy=missing + "<!-- deck-forge:id=other -->\ntwo", ids=("missing", "other"))
+    rejected("apply: duplicate marker aborts without writes", "apply", "d.html", "t.md",
+             copy=edit + edit, ids=("duplicate", "a"))
+    rejected("apply: duplicate HTML id aborts without writes", "apply", "d.html", "t.md",
+             deck=source * 2, ids=("duplicate", "a"))
+    rejected("extract: duplicate HTML id aborts without writes", "extract", "d.html", "t.md",
+             deck=source * 2, ids=("duplicate", "a"))
+    for args in (("extract", "d.html", "d.html"), ("extract", "d.html", "alias"),
+                 ("extract", "d.html", "d.html.bak"), ("extract", "d.html", "d.html.bak.1"),
+                 ("apply", "d.html", "alias"), ("apply", "d.html", "t.md", "t.md"),
+                 ("apply", "d.html", "t.md", "d.html.bak")):
+        rejected("collision leaves all files intact: " + " ".join(args), *args)
+
+    first = (tmp / "deck.html.bak").read_bytes()
+    stamped_bytes = html.read_bytes()
+    texts.write_text(new, encoding="utf-8")
+    ET.apply(html, texts, html)
+    second = tmp / "deck.html.bak.1"
+    check((tmp / "deck.html.bak").read_bytes() == first and second.is_file()
+          and second.read_bytes() == stamped_bytes and html.read_bytes() == out.read_bytes(),
+          "apply: repeated backup preserves .bak and saves the previous HTML to .bak.1")
+
+    for target in (html, texts):
+        target.write_text(source if target == html else "saved copy", encoding="utf-8")
+        previous = target.read_bytes()
+        names = set(tmp.iterdir())
+        replace = os.replace
+
+        def locked(src, dst):
+            if Path(dst) == target:
+                assert Path(src).parent == target.parent
+                raise PermissionError("destination locked")
+            return replace(src, dst)
+
+        with patch.object(os, "replace", locked):
+            try:
+                ET.extract(html, texts, backup=False)
+            except PermissionError:
+                check(target.read_bytes() == previous and set(tmp.iterdir()) == names,
+                      f"extract: failed replacement leaves {target.name} intact and no temp file")
+            else:
+                check(False, f"extract: bypassed atomic replacement of {target.name}")
 
     # --- HTML comment inside a leaf: text after the comment survives --------
     html3 = write(tmp, "deck3.html",

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import http.server
+import io
 import json
 import os
 import re
@@ -215,6 +216,62 @@ class ExportPdfTests(unittest.TestCase):
         self.assertEqual(preserved.read_bytes(), saved)
         with self.assertRaisesRegex(FileExistsError, "recovery already pending"):
             self.export_fixture(["red"])
+
+    def test_concurrent_save_wins_at_publication_and_restore(self) -> None:
+        for phase in ("publish", "restore"):
+            for name in ("slide-001.png", ".deck-forge-pngs.json"):
+                with self.subTest(phase=phase, name=name):
+                    pdf, pngs = self.export_fixture(["blue"], self.temp / phase / name)
+                    old_pdf = pdf.read_bytes()
+                    previous = {p.name: p.read_bytes() for p in pngs.iterdir()}
+                    target = pngs / name
+                    replace, link = os.replace, os.link
+
+                    def place(operation, src, dst):
+                        if Path(dst) == pdf:
+                            raise PermissionError("PDF destination locked")
+                        if Path(dst) == target and Path(src).name == (
+                                "new" if phase == "publish" else f"moved-{name}"):
+                            with target.open("xb") as saved:
+                                saved.write(b"concurrent save")
+                        return operation(src, dst)
+
+                    # Inject the save at the actual OS call, after any existence checks.
+                    with patch.object(os, "replace", lambda s, d: place(replace, s, d)), \
+                            patch.object(os, "link", lambda s, d: place(link, s, d)), \
+                            self.assertRaises((OSError, RuntimeError)) as error:
+                        self.export_fixture(["red"], pngs)
+                    self.assertEqual(target.read_bytes(), b"concurrent save")
+                    self.assertEqual(pdf.read_bytes(), old_pdf)
+                    self.assertIsInstance(error.exception, RuntimeError)
+                    self.assertIsInstance(error.exception.__cause__, FileExistsError)
+                    recovery = pngs / ".deck-forge-png-recovery"
+                    self.assertIn(str(recovery), str(error.exception))
+                    for old_name, contents in previous.items():
+                        self.assertEqual((recovery / old_name).read_bytes(), contents)
+                    if phase == "restore":
+                        self.assertEqual((recovery / f"moved-{name}").read_bytes(), previous[name])
+
+    def test_locked_new_directory_does_not_mask_pdf_failure(self) -> None:
+        pdf, pngs = self.temp / "deck.pdf", self.temp / "pngs"
+        replace, rmdir = os.replace, Path.rmdir
+
+        def fail_publish(src, dst):
+            if Path(dst) == pdf:
+                raise PermissionError("PDF destination locked")
+            return replace(src, dst)
+
+        def locked_directory(path):
+            if path == pngs:
+                self.assertEqual(list(path.iterdir()), [])
+                raise PermissionError("WinError 32: directory in use")
+            return rmdir(path)
+
+        with patch.object(os, "replace", fail_publish), patch.object(Path, "rmdir", locked_directory), \
+                patch.object(sys, "stderr", new_callable=io.StringIO) as warnings, \
+                self.assertRaisesRegex(PermissionError, "PDF destination locked"):
+            self.export_fixture(["blue"])
+        self.assertIn("WinError 32", warnings.getvalue())
 
     def test_unrelated_file_in_new_directory_does_not_mask_pdf_failure(self) -> None:
         pdf, pngs = self.temp / "deck.pdf", self.temp / "pngs"

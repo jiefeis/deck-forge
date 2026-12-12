@@ -52,7 +52,6 @@ from __future__ import annotations
 
 import argparse
 from contextlib import ExitStack, contextmanager
-import errno
 import hashlib
 import http.server
 import json
@@ -376,14 +375,17 @@ def _publish_pngs(directory: Path | None, shots: list[str]):
         rollback = ExitStack()
 
         def restore(old: Path, moved: Path) -> None:
-            if os.path.lexists(old):
-                raise FileExistsError(f"export_pdf: PNG rollback destination is in use: {old}")
             # A move still awaiting verification may contain an editor's last save.
             if not os.path.lexists(moved):
                 shutil.copy2(stage / old.name, moved)
-            moved.replace(old)
+            try:
+                os.link(moved, old)
+            except FileExistsError as exc:
+                raise FileExistsError(f"export_pdf: PNG rollback destination is in use: {old}") from exc
+            moved.unlink()
 
         def withdraw(target: Path, digest: str) -> None:
+            # shortcut: assumes no external process writes through an already-open FILE_SHARE_DELETE handle across rename/hash/unlink; upgrade to OS exclusive file locks only if concurrent live-handle editors become a supported workflow.
             # Take the public name out of play before checking what we'd delete.
             try:
                 preserved = target.replace(stage / f"preserved-{target.name}")
@@ -392,6 +394,14 @@ def _publish_pngs(directory: Path | None, shots: list[str]):
             if preserved.is_symlink() or not preserved.is_file() or file_sha256(preserved) != digest:
                 raise ValueError(f"Changed file preserved at {preserved}")
             preserved.unlink()
+
+        def publish(target: Path, digest: str) -> None:
+            try:
+                os.link(staged, target)
+            except FileExistsError as exc:
+                raise FileExistsError(f"export_pdf: PNG destination is already in use: {target}") from exc
+            rollback.callback(withdraw, target, digest)
+            staged.unlink()
 
         try:
             owned = _owned_png_outputs(directory)
@@ -409,17 +419,12 @@ def _publish_pngs(directory: Path | None, shots: list[str]):
             staged = stage / "new"
             for shot in shots:
                 target = directory / Path(shot).name
-                if target.exists() or target.is_symlink():
-                    raise FileExistsError(f"export_pdf: PNG destination is already in use: {target}")
                 shutil.copy2(shot, staged)
                 hashes[target.name] = file_sha256(staged)
-                staged.replace(target)
-                rollback.callback(withdraw, target, hashes[target.name])
+                publish(target, hashes[target.name])
             manifest = directory / _PNG_MANIFEST
             staged.write_text(json.dumps(hashes, indent=2) + "\n", encoding="utf-8")
-            manifest_digest = file_sha256(staged)
-            staged.replace(manifest)
-            rollback.callback(withdraw, manifest, manifest_digest)
+            publish(manifest, file_sha256(staged))
             yield  # Commit this evidence only once the PDF itself has been replaced.
         except BaseException:
             try:
@@ -433,8 +438,7 @@ def _publish_pngs(directory: Path | None, shots: list[str]):
                 try:
                     directory.rmdir()
                 except OSError as exc:
-                    if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST):
-                        raise
+                    print(f"  WARNING: could not remove PNG directory {directory}: {exc}", file=sys.stderr)
             raise
 
 
