@@ -52,6 +52,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import ExitStack, contextmanager
+import errno
 import hashlib
 import http.server
 import json
@@ -382,6 +383,16 @@ def _publish_pngs(directory: Path | None, shots: list[str]):
                 shutil.copy2(stage / old.name, moved)
             moved.replace(old)
 
+        def withdraw(target: Path, digest: str) -> None:
+            # Take the public name out of play before checking what we'd delete.
+            try:
+                preserved = target.replace(stage / f"preserved-{target.name}")
+            except FileNotFoundError:
+                return
+            if preserved.is_symlink() or not preserved.is_file() or file_sha256(preserved) != digest:
+                raise ValueError(f"Changed file preserved at {preserved}")
+            preserved.unlink()
+
         try:
             owned = _owned_png_outputs(directory)
             for old, digest in owned.items():
@@ -403,21 +414,27 @@ def _publish_pngs(directory: Path | None, shots: list[str]):
                 shutil.copy2(shot, staged)
                 hashes[target.name] = file_sha256(staged)
                 staged.replace(target)
-                rollback.callback(target.unlink)
+                rollback.callback(withdraw, target, hashes[target.name])
             manifest = directory / _PNG_MANIFEST
             staged.write_text(json.dumps(hashes, indent=2) + "\n", encoding="utf-8")
+            manifest_digest = file_sha256(staged)
             staged.replace(manifest)
-            rollback.callback(manifest.unlink)
+            rollback.callback(withdraw, manifest, manifest_digest)
             yield  # Commit this evidence only once the PDF itself has been replaced.
         except BaseException:
             try:
                 rollback.close()
             except BaseException as exc:
                 cleanup.pop_all()
-                raise RuntimeError(f"export_pdf: PNG rollback incomplete. Recover backups in {stage}") from exc
+                raise RuntimeError(
+                    f"export_pdf: PNG rollback incomplete. {exc}. Recover backups in {stage}") from exc
             cleanup.close()
             if created_directory:
-                directory.rmdir()
+                try:
+                    directory.rmdir()
+                except OSError as exc:
+                    if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+                        raise
             raise
 
 

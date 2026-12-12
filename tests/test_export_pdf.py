@@ -154,7 +154,7 @@ class ExportPdfTests(unittest.TestCase):
             if Path(dst) == pdf:
                 rollback_started = True
                 raise PermissionError("old PDF is open")
-            if rollback_started and Path(dst) in locked:
+            if rollback_started and (Path(src) in locked or Path(dst) in locked):
                 raise PermissionError("new PNG is open")
             return replace(src, dst)
 
@@ -174,6 +174,64 @@ class ExportPdfTests(unittest.TestCase):
         self.assertEqual(recovery.parent, pngs)
         with self.assertRaisesRegex(FileExistsError, "recovery already pending"):
             self.export_fixture(["red"])
+
+    def test_rollback_preserves_editor_save_on_reexport(self) -> None:
+        self.check_save_before_rollback("slide-001.png", reexport=True)
+
+    def test_rollback_preserves_editor_save_on_first_export(self) -> None:
+        self.check_save_before_rollback("slide-001.png", reexport=False)
+
+    def test_rollback_preserves_edited_manifest(self) -> None:
+        self.check_save_before_rollback(".deck-forge-pngs.json", reexport=True)
+
+    def check_save_before_rollback(self, name, *, reexport) -> None:
+        pdf, pngs = self.temp / "deck.pdf", self.temp / "pngs"
+        if reexport:
+            self.export_fixture(["blue", "green"])
+        old_pdf = pdf.read_bytes() if reexport else None
+        previous = {p.name: p.read_bytes() for p in pngs.iterdir()} if reexport else {}
+        saved = b"editor saved after publication"
+        replace = os.replace
+
+        def save_then_fail(src, dst):
+            if Path(dst) == pdf:
+                edited = pngs / name
+                self.assertTrue(edited.is_file())
+                self.assertNotEqual(edited.read_bytes(), previous.get(name))
+                edited.write_bytes(saved)
+                raise PermissionError("PDF destination locked")
+            return replace(src, dst)
+
+        with patch.object(os, "replace", save_then_fail), self.assertRaises(RuntimeError) as error:
+            self.export_fixture(["red", "yellow"])
+        self.assertEqual(pdf.read_bytes() if pdf.exists() else None, old_pdf)
+        recovery = Path(str(error.exception).split("backups in ")[-1])
+        self.assertEqual(recovery.parent, pngs)
+        self.assertEqual({p.name: p.read_bytes() for p in pngs.iterdir() if p != recovery}, previous)
+        for old_name, contents in previous.items():
+            self.assertEqual((recovery / old_name).read_bytes(), contents, old_name)
+        preserved = recovery / f"preserved-{name}"
+        self.assertIn(str(preserved), str(error.exception))
+        self.assertEqual(preserved.read_bytes(), saved)
+        with self.assertRaisesRegex(FileExistsError, "recovery already pending"):
+            self.export_fixture(["red"])
+
+    def test_unrelated_file_in_new_directory_does_not_mask_pdf_failure(self) -> None:
+        pdf, pngs = self.temp / "deck.pdf", self.temp / "pngs"
+        note = pngs / "notes.txt"
+        replace = os.replace
+
+        def fail_publish(src, dst):
+            if Path(dst) == pdf:
+                note.write_bytes(b"user notes")
+                raise PermissionError("PDF destination locked")
+            return replace(src, dst)
+
+        with patch.object(os, "replace", fail_publish), self.assertRaisesRegex(
+                PermissionError, "PDF destination locked"):
+            self.export_fixture(["blue"])
+        self.assertEqual(list(pngs.iterdir()), [note])
+        self.assertEqual(note.read_bytes(), b"user notes")
 
     def test_editor_save_during_move_aborts_and_preserves_changed_bytes(self) -> None:
         pdf, pngs = self.export_fixture(["blue", "green"])
