@@ -240,6 +240,15 @@ class AuditPptxPageNumbersTests(unittest.TestCase):
         self.assert_failed(wrong_visible)
         self.assertIn("slide 3: expected page number 2", wrong_visible.stdout)
 
+    def test_visible_numbering_honors_presentation_flag(self):
+        path = _make_deck(self.temp / "visible.pptx", [1, None, 2])
+        deck = Presentation(path)
+        deck.slides._sldIdLst[1].set("show", "0")
+        deck.save(path)
+        result = self.run_audit(path, "--numbering", "visible")
+        self.assert_ok(result)
+        self.assertIn("hidden 1, audited 2", result.stdout)
+
     def test_numbering_none_skips_presence_and_sequence_only(self) -> None:
         path = _make_deck(self.temp / "unsequenced.pptx", [10, None, 99])
 

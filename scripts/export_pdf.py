@@ -19,13 +19,12 @@ fidelity AND generality (it should not depend on a specific deck's internals):
     `.slide.active{display:...}` rule wins - covering class-, controller-,
     visibility-, and display-based decks.
 
-Resource-safe: the temp screenshot dir and the browser are always cleaned up
-(finally blocks), and the served URL is percent-encoded so filenames with
-spaces / CJK / # / ? work.
+The screenshot directory and browser are cleaned up after export. If PNG
+rollback fails, the error names the retained backup directory. The served URL
+is percent-encoded so filenames with spaces / CJK / # / ? work.
 
-Fail-closed on degraded rendering: a failed font/stylesheet/image/script
-request or an errored FontFace means the capture would silently use fallback
-fonts or missing assets, so the export aborts by default
+Fail-closed on degraded rendering: uncaught JavaScript errors, failed asset
+or data requests (except cancellations), and errored FontFace loads abort the export by default
 (--ignore-resource-errors downgrades this to a warning). --require-font
 asserts a specific family actually resolved before anything is captured.
 
@@ -42,23 +41,31 @@ Usage:
       --require-font  assert this font family resolved (repeatable)
       --keep-pngs DIR also save the per-slide PNGs (slide-NNN.png) into DIR for
                       v1/v2 comparison via make_contact_sheet.py /
-                      audit_rendered_pages.py
-      --ignore-resource-errors  report font/asset failures but export anyway
+                      audit_rendered_pages.py. Re-export replaces only unchanged
+                      pages recorded in DIR/.deck-forge-pngs.json.
+                      This local manifest detects accidental mixing and can be deliberately forged.
+      --ignore-resource-errors  report script, font and asset failures but export anyway
 
 Requires: pip install playwright img2pdf  +  python -m playwright install chromium
 """
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack, contextmanager
+import hashlib
 import http.server
+import json
 import os
+import re
 import shutil
 import socketserver
 import sys
-import tempfile
 import threading
 from pathlib import Path
 from urllib.parse import quote
+from uuid import uuid4
+
+from _pptx_common import file_sha256
 
 try:
     from playwright.sync_api import sync_playwright
@@ -236,6 +243,25 @@ def _flush_resource_failures(failures: list[str], ignore: bool) -> None:
     failures.clear()
 
 
+def track_page_errors(page) -> list[str]:
+    """Collect script errors and failed content dependencies from navigation onward."""
+    errors: list[str] = []
+    tracked = {"script", "fetch", "xhr", "stylesheet", "font", "image", "media"}
+
+    def request_failed(req):
+        if req.resource_type in tracked and "ERR_ABORTED" not in str(req.failure):
+            errors.append(f"request failed: [{req.resource_type}] {req.url} ({req.failure})")
+
+    def response_received(resp):
+        if resp.status >= 400 and resp.request.resource_type in tracked:
+            errors.append(f"HTTP {resp.status}: [{resp.request.resource_type}] {resp.url}")
+
+    page.on("pageerror", lambda error: errors.append(f"JavaScript error: {error}"))
+    page.on("requestfailed", request_failed)
+    page.on("response", response_received)
+    return errors
+
+
 def _capture(port: int, html_name: str, tmp: Path, scale: int,
              require_fonts: tuple[str, ...] = (),
              ignore_resource_errors: bool = False,
@@ -243,25 +269,12 @@ def _capture(port: int, html_name: str, tmp: Path, scale: int,
     """Screenshot every slide; returns the PNG paths. Browser always closed."""
     W, H = 1920, 1080
     shots: list[str] = []
-    # Resource types whose failure visibly degrades the capture.
-    tracked = {"stylesheet", "font", "image", "media", "script"}
-    failures: list[str] = []
     with sync_playwright() as p:
         browser = launch_chromium(p, browser_executable)
         try:
             page = browser.new_page(viewport={"width": W, "height": H},
                                     device_scale_factor=scale)
-            # ERR_ABORTED is routinely benign (media range requests, cancelled
-            # speculative loads); real font damage still surfaces via the
-            # FontFace status check below.
-            page.on("requestfailed", lambda req: failures.append(
-                f"request failed: [{req.resource_type}] {req.url} ({req.failure})")
-                if req.resource_type in tracked
-                and "ERR_ABORTED" not in str(req.failure or "") else None)
-            page.on("response", lambda resp: failures.append(
-                f"HTTP {resp.status}: [{resp.request.resource_type}] {resp.url}")
-                if resp.status >= 400 and resp.request.resource_type in tracked
-                else None)
+            failures = track_page_errors(page)
             page.goto(f"http://127.0.0.1:{port}/{quote(html_name)}",
                       wait_until="networkidle")
             page.add_style_tag(content=EXPORT_CSS)
@@ -307,40 +320,195 @@ def _capture(port: int, html_name: str, tmp: Path, scale: int,
     return shots
 
 
+_PNG_MANIFEST = ".deck-forge-pngs.json"
+_PNG_RECOVERY = ".deck-forge-png-recovery"
+# Exactly the positive page numbers emitted by f"slide-{page:03d}.png".
+_PNG_NAME = re.compile(r"slide-(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2,})\.png")
+
+
+def _owned_png_outputs(directory: Path) -> dict[Path, str]:
+    if not directory.exists():
+        return {}
+    manifest = directory / _PNG_MANIFEST
+    advice = "Choose a new or empty directory, or remove the conflicting files."
+    hashes = {}
+    owned = {}
+    if manifest.is_symlink() or manifest.exists():
+        if not manifest.is_file() or manifest.is_symlink():
+            raise ValueError(f"export_pdf: invalid PNG manifest: {manifest}. {advice}")
+        try:
+            data = manifest.read_bytes()
+            hashes = json.loads(data.decode("utf-8"))
+        except ValueError as exc:
+            raise ValueError(f"export_pdf: invalid PNG manifest: {manifest}. {advice}") from exc
+        if not isinstance(hashes, dict) or not all(
+                _PNG_NAME.fullmatch(name) and isinstance(digest, str) and re.fullmatch("[0-9a-f]{64}", digest)
+                for name, digest in hashes.items()):
+            raise ValueError(f"export_pdf: invalid PNG manifest: {manifest}. {advice}")
+        owned[manifest] = hashlib.sha256(data).hexdigest()
+    for page in directory.iterdir():
+        if _PNG_NAME.fullmatch(os.path.normcase(page.name)):
+            if (page.name not in hashes or page.is_symlink() or not page.is_file()
+                    or file_sha256(page) != hashes[page.name]):
+                raise ValueError(f"export_pdf: unowned or changed PNG: {page}. {advice}")
+            owned[page] = hashes[page.name]
+    return owned
+
+
+@contextmanager
+def _publish_pngs(directory: Path | None, shots: list[str]):
+    if directory is None:
+        yield
+        return
+    try:
+        directory.mkdir(parents=True)
+        created_directory = True
+    except FileExistsError:
+        created_directory = False
+    stage = directory / _PNG_RECOVERY
+    try:
+        stage.mkdir(mode=0o700)
+    except FileExistsError as exc:
+        raise FileExistsError(f"export_pdf: PNG publication or recovery already pending: {stage}") from exc
+    with ExitStack() as cleanup:
+        cleanup.callback(shutil.rmtree, stage)
+        rollback = ExitStack()
+
+        def restore(old: Path, moved: Path) -> None:
+            # A move still awaiting verification may contain an editor's last save.
+            if not os.path.lexists(moved):
+                shutil.copy2(stage / old.name, moved)
+            try:
+                os.link(moved, old)
+            except FileExistsError as exc:
+                raise FileExistsError(f"export_pdf: PNG rollback destination is in use: {old}") from exc
+            moved.unlink()
+
+        def withdraw(target: Path, digest: str) -> None:
+            # shortcut: assumes no external process writes through an already-open FILE_SHARE_DELETE handle across rename/hash/unlink; upgrade to OS exclusive file locks only if concurrent live-handle editors become a supported workflow.
+            # Take the public name out of play before checking what we'd delete.
+            try:
+                preserved = target.replace(stage / f"preserved-{target.name}")
+            except FileNotFoundError:
+                return
+            if preserved.is_symlink() or not preserved.is_file() or file_sha256(preserved) != digest:
+                raise ValueError(f"Changed file preserved at {preserved}")
+            preserved.unlink()
+
+        def publish(target: Path, digest: str) -> None:
+            try:
+                os.link(staged, target)
+            except FileExistsError as exc:
+                raise FileExistsError(f"export_pdf: PNG destination is already in use: {target}") from exc
+            rollback.callback(withdraw, target, digest)
+            staged.unlink()
+
+        try:
+            probe_src, probe_dst = stage / ".link-probe", stage / ".link-probe-dst"
+            probe_src.write_bytes(b"")
+            try:
+                os.link(probe_src, probe_dst)
+            except OSError as exc:
+                raise OSError(
+                    f"export_pdf: --keep-pngs requires hardlink support in {directory}; "
+                    f"choose a directory on a filesystem that supports hardlinks: {exc}"
+                ) from exc
+            finally:
+                probe_dst.unlink(missing_ok=True)
+                probe_src.unlink(missing_ok=True)
+            owned = _owned_png_outputs(directory)
+            for old, digest in owned.items():
+                backup = shutil.copy2(old, stage / old.name)
+                if file_sha256(backup) != digest:
+                    raise ValueError(f"export_pdf: changed while backing up: {old}")
+            for old, digest in owned.items():
+                moved = old.replace(stage / f"moved-{old.name}")
+                rollback.callback(restore, old, moved)
+                if moved.is_symlink() or not moved.is_file() or file_sha256(moved) != digest:
+                    raise ValueError(f"export_pdf: changed during PNG publication: {old}")
+                moved.unlink()
+            hashes = {}
+            staged = stage / "new"
+            for shot in shots:
+                target = directory / Path(shot).name
+                shutil.copy2(shot, staged)
+                hashes[target.name] = file_sha256(staged)
+                publish(target, hashes[target.name])
+            manifest = directory / _PNG_MANIFEST
+            staged.write_text(json.dumps(hashes, indent=2) + "\n", encoding="utf-8")
+            publish(manifest, file_sha256(staged))
+            yield  # Commit this evidence only once the PDF itself has been replaced.
+        except BaseException:
+            try:
+                rollback.close()
+            except BaseException as exc:
+                cleanup.pop_all()
+                raise RuntimeError(
+                    f"export_pdf: PNG rollback incomplete. {exc}. Recover backups in {stage}") from exc
+            cleanup.close()
+            if created_directory:
+                try:
+                    directory.rmdir()
+                except OSError as exc:
+                    print(f"  WARNING: could not remove PNG directory {directory}: {exc}", file=sys.stderr)
+            raise
+
+
 def export(input_html: Path, output_pdf: Path, scale: int,
            require_fonts: tuple[str, ...] = (),
            ignore_resource_errors: bool = False,
            keep_pngs: Path | None = None,
            browser_executable: Path | None = None) -> None:
     W, H = 1920, 1080
-    httpd, port = _start_server(input_html.parent)
-    tmp = Path(tempfile.mkdtemp(prefix="deckforge-"))
-    try:
-        shots = _capture(port, input_html.name, tmp, scale,
-                         require_fonts, ignore_resource_errors,
-                         browser_executable)
+    if input_html.resolve() == output_pdf.resolve() or (
+            output_pdf.exists() and input_html.samefile(output_pdf)):
+        sys.exit("export_pdf: input HTML and output PDF must be different files")
 
-        if keep_pngs is not None:
-            keep_pngs.mkdir(parents=True, exist_ok=True)
-            # A previous export's extra pages would corrupt v1/v2 comparison.
-            for stale in keep_pngs.glob("slide-*.png"):
-                stale.unlink()
-            for shot in shots:
-                shutil.copy2(shot, keep_pngs / Path(shot).name)
-            print(f"  Kept {len(shots)} per-slide PNGs in {keep_pngs} "
-                  "(compare versions with make_contact_sheet.py / "
-                  "audit_rendered_pages.py)")
+    import pikepdf  # img2pdf dependency
+    if keep_pngs is not None:
+        stage = keep_pngs / _PNG_RECOVERY
+        if os.path.lexists(stage):
+            raise FileExistsError(f"export_pdf: PNG publication or recovery already pending: {stage}")
+        target = output_pdf.resolve()
+        name = os.path.normcase(target.name)
+        if target.parent == keep_pngs.resolve() and (name == _PNG_MANIFEST or _PNG_NAME.fullmatch(name)):
+            raise ValueError(f"export_pdf: PDF destination conflicts with PNG evidence: {target}")
+        _owned_png_outputs(keep_pngs)  # Reject conflicts before capture or any output writes.
+    output_pdf.parent.mkdir(parents=True, exist_ok=True)
+    with ExitStack() as cleanup:
+        # tempfile.mkdtemp retries PermissionError as a name collision on Windows.
+        while True:
+            tmp = output_pdf.parent / f"deckforge-{uuid4().hex}"
+            try:
+                tmp.mkdir(mode=0o700)
+                break
+            except FileExistsError:
+                continue
+            except PermissionError as exc:
+                raise PermissionError(f"export_pdf: cannot stage PDF for {output_pdf}: {exc}") from exc
+        cleanup.callback(shutil.rmtree, tmp)
+        httpd, port = _start_server(input_html.parent)
+        try:
+            shots = _capture(port, input_html.name, tmp, scale,
+                             require_fonts, ignore_resource_errors, browser_executable)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
 
         print("  Assembling PDF (lossless)...")
-        output_pdf.parent.mkdir(parents=True, exist_ok=True)
         layout = img2pdf.get_layout_fun(
             (img2pdf.in_to_pt(W / 96.0), img2pdf.in_to_pt(H / 96.0)))
-        with open(output_pdf, "wb") as f:
-            f.write(img2pdf.convert(shots, layout_fun=layout))
-    finally:
-        httpd.shutdown()
-        shutil.rmtree(tmp, ignore_errors=True)   # never leave screenshots in %TEMP%
+        candidate = tmp / "candidate.pdf"
+        candidate.write_bytes(img2pdf.convert(shots, layout_fun=layout))
+        with pikepdf.Pdf.open(candidate, attempt_recovery=False) as pdf:
+            if not shots or len(pdf.pages) != len(shots):
+                raise ValueError(f"export_pdf: expected {len(shots)} pages, found {len(pdf.pages)}")
+        with _publish_pngs(keep_pngs, shots):
+            candidate.replace(output_pdf)
 
+    if keep_pngs is not None:
+        print(f"  Kept {len(shots)} per-slide PNGs in {keep_pngs} "
+              "(compare versions with make_contact_sheet.py / audit_rendered_pages.py)")
     size_mb = output_pdf.stat().st_size / (1024 * 1024)
     print(f"\n  OK  PDF saved: {output_pdf}  ({size_mb:.1f} MB)")
     print("  Note: animations are captured at their final state (static export).")
@@ -370,7 +538,7 @@ def main() -> None:
     ap.add_argument("--keep-pngs", metavar="DIR",
                     help="also save the per-slide PNGs (slide-NNN.png) into DIR")
     ap.add_argument("--ignore-resource-errors", action="store_true",
-                    help="report font/asset load failures but export anyway")
+                    help="report script, font and asset failures but export anyway")
     args = ap.parse_args()
 
     input_html = Path(args.input_html).resolve()

@@ -20,9 +20,11 @@ scripts already use, so they stay standalone and cwd-independent.
 
 from __future__ import annotations
 
+import hashlib
 import posixpath
 import zipfile
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 
 NS = {
@@ -50,6 +52,18 @@ def _shown(value: str | None) -> bool:
     return value is None or value.strip().lower() not in FALSE_VALUES
 
 
+def slide_hidden(presentation_show: str | None, slide_show: str | None = None) -> bool:
+    return not (_shown(presentation_show) and _shown(slide_show))
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def _parse_xml(data: bytes, part: str) -> ET.Element:
     try:
         return ET.fromstring(data)
@@ -64,6 +78,8 @@ def _rels_part(part: str) -> str:
 
 
 def _resolve_target(source_part: str, target: str) -> str:
+    if target.startswith("#"):
+        return source_part
     target = target.split("#", 1)[0]
     if target.startswith("/"):
         return posixpath.normpath(target.lstrip("/"))

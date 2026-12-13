@@ -92,7 +92,7 @@ def pdf_text_bounds(page, index: int) -> tuple[int, list[dict]]:
 
 
 def render_libreoffice(source: Path, stage: Path, rows: list[dict], slide_count: int,
-                       size: tuple[int, int]) -> tuple[str, dict, list[dict]]:
+                       size: tuple[int, int]) -> dict:
     executable = find_libreoffice()
     if not executable:
         raise RenderError("LibreOffice Impress is required. Install LibreOffice and make soffice available.")
@@ -149,11 +149,12 @@ def render_libreoffice(source: Path, stage: Path, rows: list[dict], slide_count:
         "unavailable_physical_indices": unavailable, "tolerance_pt": TEXT_TOLERANCE_PT,
         "scope": "Extractable PDF glyphs on rendered slides. Clipped or rasterized text may be absent.",
     }
-    return "libreoffice", measurement, warnings
+    return {"engine": "libreoffice", "actual_application": {"executable_path": executable},
+            "engine_warnings": [], "text_bounds": measurement, "layout_warnings": warnings}
 
 
 def render_com(source: Path, stage: Path, engine: str, width: int, height: int | None,
-               include_hidden: bool, rows: list[dict], slide_count: int) -> tuple[str, dict, list[dict]]:
+               include_hidden: bool, rows: list[dict], slide_count: int) -> dict:
     if os.name != "nt":
         raise RenderError(f"{engine} requires Windows. Use --engine libreoffice on this platform.")
     powershell = shutil.which("powershell.exe")
@@ -175,7 +176,8 @@ def render_com(source: Path, stage: Path, engine: str, width: int, height: int |
         raise RenderError(f"COM reported unexpected engine {actual!r} for request {engine!r}")
     if receipt["slide_count"] != slide_count or receipt["rendered"] != rows:
         raise RenderError("COM page order/visibility disagrees with the source PPTX.")
-    return actual, receipt["text_bounds"], receipt["layout_warnings"]
+    return {key: receipt[key] for key in
+            ("engine", "actual_application", "engine_warnings", "text_bounds", "layout_warnings")}
 
 
 def check_destination(output: Path) -> None:
@@ -245,9 +247,9 @@ def render_pptx(input_path: Path, output: Path, *, engine: str = "auto", width: 
         stage = work / "images"
         stage.mkdir()
         if engine == "libreoffice" or (engine == "auto" and os.name != "nt"):
-            actual, measurement, warnings = render_libreoffice(scratch, stage, rows, deck["slide_count"], size)
+            engine_details = render_libreoffice(scratch, stage, rows, deck["slide_count"], size)
         else:
-            actual, measurement, warnings = render_com(
+            engine_details = render_com(
                 scratch, stage, engine, width, height, include_hidden, rows, deck["slide_count"],
             )
         if {p.name for p in stage.iterdir() if p.name != MANIFEST} != {row["file"] for row in rows}:
@@ -264,11 +266,11 @@ def render_pptx(input_path: Path, output: Path, *, engine: str = "auto", width: 
         if source_hash != deck["package_fingerprint"]:
             raise RenderError("Source changed during rendering.")
         receipt = {
-            "source": str(source), "source_sha256": source_hash, "engine": actual,
+            "source": str(source), "source_sha256": source_hash, "requested_engine": engine, **engine_details,
             "width": size[0], "height": size[1], "include_hidden": include_hidden,
             "slide_count": deck["slide_count"],
             "hidden_physical_indices": [s["page"] for s in deck["slides"] if s["hidden"]],
-            "rendered": rows, "text_bounds": measurement, "layout_warnings": warnings,
+            "rendered": rows,
         }
         (stage / MANIFEST).write_text(json.dumps(receipt, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         publish(stage, output, rows)

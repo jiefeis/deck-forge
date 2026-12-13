@@ -12,11 +12,13 @@ Or under pytest if installed:         python -m pytest tests/
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True  # keep the skill dir clean (no scripts/__pycache__)
 
@@ -72,7 +74,7 @@ def write(tmp: Path, name: str, text: str) -> Path:
 
 
 def run():
-    tmp = Path(tempfile.mkdtemp(prefix="deckforge-test-"))
+    tmp = Path(tempfile.mkdtemp(prefix="deckforge-test-")).resolve()
     html = write(tmp, "deck.html", SAMPLE)
     texts = tmp / "deck.texts.md"
 
@@ -157,7 +159,7 @@ def run():
     check(len(new_ids) == 1 and new_ids[0] not in ("s01t01", "s01t02", "s01t03"),
           "re-extract: inserted leaf gets a fresh non-conflicting id")
 
-    # --- apply with a missing id: warns and exits 2 -------------------------
+    # --- apply with a missing id: abort before writing anything -------------
     texts.write_text(new + "\n<!-- deck-forge:id=zz99 -->\n没有这个块\n",
                      encoding="utf-8")
     code = 0
@@ -166,8 +168,73 @@ def run():
     except SystemExit as e:
         code = e.code
     check(code == 2, "apply: exits 2 when an edit references a missing id")
-    check((tmp / "deck.out3.html").exists(),
-          "apply: output still written before the missing-id exit")
+    check(not (tmp / "deck.out3.html").exists(),
+          "apply: no partial output written on a missing id")
+
+    source = '<section class="slide"><p data-text-id="a">old</p></section>'
+    edit = "<!-- deck-forge:id=a -->\nnew\n"
+    missing = edit + "<!-- deck-forge:id=missing -->\none\n"
+
+    def rejected(label, *args, deck=source, copy=edit, ids=()):
+        with tempfile.TemporaryDirectory(dir=tmp) as folder:
+            root = Path(folder)
+            original = write(root, "d.html", deck)
+            write(root, "d.html.bak", "first backup")
+            write(root, "out.html", "previous output")
+            write(root, "t.md", copy)
+            (root / "alias").hardlink_to(original)
+            before = {p.name: p.read_bytes() for p in root.iterdir()}
+            result = subprocess.run([sys.executable, "-B", "-X", "utf8", ET.__file__, *args],
+                                    cwd=root, capture_output=True, encoding="utf-8")
+            check(result.returncode == 2 and all(i in result.stderr for i in ids)
+                  and before == {p.name: p.read_bytes() for p in root.iterdir()}, label)
+
+    rejected("apply: missing id leaves HTML and backup alone", "apply", "d.html", "t.md",
+             copy=missing, ids=("missing",))
+    rejected("apply: report all missing ids and preserve existing output",
+             "apply", "d.html", "t.md", "out.html",
+             copy=missing + "<!-- deck-forge:id=other -->\ntwo", ids=("missing", "other"))
+    rejected("apply: duplicate marker aborts without writes", "apply", "d.html", "t.md",
+             copy=edit + edit, ids=("duplicate", "a"))
+    rejected("apply: duplicate HTML id aborts without writes", "apply", "d.html", "t.md",
+             deck=source * 2, ids=("duplicate", "a"))
+    rejected("extract: duplicate HTML id aborts without writes", "extract", "d.html", "t.md",
+             deck=source * 2, ids=("duplicate", "a"))
+    for args in (("extract", "d.html", "d.html"), ("extract", "d.html", "alias"),
+                 ("extract", "d.html", "d.html.bak"), ("extract", "d.html", "d.html.bak.1"),
+                 ("apply", "d.html", "alias"), ("apply", "d.html", "t.md", "t.md"),
+                 ("apply", "d.html", "t.md", "d.html.bak")):
+        rejected("collision leaves all files intact: " + " ".join(args), *args)
+
+    first = (tmp / "deck.html.bak").read_bytes()
+    stamped_bytes = html.read_bytes()
+    texts.write_text(new, encoding="utf-8")
+    ET.apply(html, texts, html)
+    second = tmp / "deck.html.bak.1"
+    check((tmp / "deck.html.bak").read_bytes() == first and second.is_file()
+          and second.read_bytes() == stamped_bytes and html.read_bytes() == out.read_bytes(),
+          "apply: repeated backup preserves .bak and saves the previous HTML to .bak.1")
+
+    for target in (html, texts):
+        target.write_text(source if target == html else "saved copy", encoding="utf-8")
+        previous = target.read_bytes()
+        names = set(tmp.iterdir())
+        replace = os.replace
+
+        def locked(src, dst):
+            if Path(dst) == target:
+                assert Path(src).parent == target.parent
+                raise PermissionError("destination locked")
+            return replace(src, dst)
+
+        with patch.object(os, "replace", locked):
+            try:
+                ET.extract(html, texts, backup=False)
+            except PermissionError:
+                check(target.read_bytes() == previous and set(tmp.iterdir()) == names,
+                      f"extract: failed replacement leaves {target.name} intact and no temp file")
+            else:
+                check(False, f"extract: bypassed atomic replacement of {target.name}")
 
     # --- HTML comment inside a leaf: text after the comment survives --------
     html3 = write(tmp, "deck3.html",
@@ -177,6 +244,18 @@ def run():
     ET.extract(html3, texts3, backup=False)
     check("后段" in texts3.read_text(encoding="utf-8"),
           "extract: text after an HTML comment not dropped")
+
+    literal = write(tmp, "entities.html", '<section class="slide"><p>Use &lt;summary&gt; &amp; '
+                    '<!-- note -->&lt;tail&gt; <strong>bold &amp; plain</strong> &lt;end&gt;</p></section>')
+    companion = literal.with_suffix(".md")
+    ET.extract(literal, companion, backup=False)
+    fragment = companion.read_text(encoding="utf-8").replace("Use ", "Take ")
+    companion.write_text(fragment, encoding="utf-8")
+    ET.apply(literal, companion, literal, backup=False)
+    para = ET._parse_document(literal).xpath("//p")[0]
+    check(para.text_content() == "Take <summary> & <tail> bold & plain <end>",
+          "round-trip: literal entities in plain text and comment tails survive unrelated edits")
+    check([child.tag for child in para] == ["strong"], "round-trip: only real inline markup becomes elements")
 
     # --- body line starting with '## ' round-trips intact -------------------
     html4 = write(tmp, "deck4.html",
@@ -189,6 +268,91 @@ def run():
     ET.apply(html4, texts4, html4, backup=False)
     check("## 标题写法" in html4.read_text(encoding="utf-8"),
           "round-trip: '## ' body line survives an unedited apply")
+
+    # --- nested container inside inline wrapper (div > a > div) -------------
+    nested = write(tmp, "nested.html",
+                   '<section class="slide"><div><a href="#"><div>Details</div></a></div>'
+                   '<p>Separate</p></section>')
+    nested_md = nested.with_suffix(".texts.md")
+    ET.extract(nested, nested_md, backup=False)
+    nested_ids = ET._parse_texts(nested_md.read_text(encoding="utf-8"))
+    check(len(nested_ids) == 2 and sorted(nested_ids.values()) == ["Details", "Separate"],
+          "extract: skips outer container wrapping nested block via inline tag")
+    nested_md.write_text(
+        nested_md.read_text(encoding="utf-8").replace("Details", "Updated").replace("Separate", "Changed"),
+        encoding="utf-8",
+    )
+    ET.apply(nested, nested_md, nested, backup=False)
+    reopened = ET._parse_document(nested)
+    inner_div = reopened.xpath("//a/div")[0]
+    check(inner_div.text_content() == "Updated" and reopened.xpath("//p")[0].text_content() == "Changed"
+          and inner_div.get("data-text-id") in nested_ids,
+          "apply: nested block round-trip writes every edit and keeps ids valid")
+    ET.apply(nested, nested_md, nested, backup=False)  # second apply stays valid
+
+    # inline wrappers containing non-container tags or pre-stamped inline ids stay extractable
+    inline_deep = write(tmp, "inline-deep.html",
+                        '<section class="slide">'
+                        '<p>Year <span><time>2026</time></span></p>'
+                        '<p><a href="#"><img src="x.png">Caption</a></p>'
+                        '<figcaption><strong data-text-id="note-1">Alpha</strong>'
+                        '<span data-text-id="note-2">Beta</span></figcaption>'
+                        '<p>Hello <span data-text-id="inline-x">world</span>!</p>'
+                        '</section>')
+    inline_md = inline_deep.with_suffix(".texts.md")
+    ET.extract(inline_deep, inline_md, backup=False)
+    inline_parsed = ET._parse_texts(inline_md.read_text(encoding="utf-8"))
+    check(len(inline_parsed) == 4
+          and any("2026" in v for v in inline_parsed.values())
+          and any("Caption" in v for v in inline_parsed.values())
+          and any("Alpha" in v and "Beta" in v for v in inline_parsed.values())
+          and any("Hello" in v and "world" in v for v in inline_parsed.values()),
+          "extract: keeps inline wrappers with <time>, <img>, and pre-stamped inline ids")
+    inline_md.write_text(
+        inline_md.read_text(encoding="utf-8").replace("2026", "2027").replace("Beta", "Gamma").replace("world", "deck"),
+        encoding="utf-8",
+    )
+    ET.apply(inline_deep, inline_md, inline_deep, backup=False)
+    inline_after = ET._parse_document(inline_deep)
+    check(inline_after.xpath("//time")[0].text == "2027"
+          and inline_after.xpath("//*[@data-text-id='note-2']")[0].text == "Gamma"
+          and inline_after.xpath("//*[@data-text-id='inline-x']")[0].text == "deck",
+          "apply: deep inline tags and pre-stamped inline children round-trip intact")
+
+    # bundled example consulting-visuals must not lose its caption/equation blocks
+    example_src = ROOT / "examples" / "consulting-visuals" / "index.html"
+    if example_src.is_file():
+        ex_html = tmp / "consulting-visuals.html"
+        ex_html.write_bytes(example_src.read_bytes())
+        ex_md = tmp / "consulting-visuals.texts.md"
+        ET.extract(ex_html, ex_md, backup=False)
+        ex_parsed = ET._parse_texts(ex_md.read_text(encoding="utf-8"))
+        ex_blob = "\n".join(ex_parsed.values())
+        check(len(ex_parsed) == 32
+              and "AI 概念图 · 非真实工厂或客户案例" in ex_blob
+              and "100 − 12 − 8 + 5 = 85" in ex_blob,
+              "extract: consulting-visuals preserves all 32 editable blocks including captions and equations")
+
+    # legacy pre-stamped overlapping targets must abort before touching HTML or backups
+    overlap = write(tmp, "overlap.html",
+                    '<section class="slide"><div data-text-id="s01t01"><a href="#">'
+                    '<div data-text-id="s01t02">Details</div></a></div>'
+                    '<p data-text-id="s01t03">Separate</p></section>')
+    overlap_bak = write(tmp, "overlap.html.bak", "original backup")
+    overlap_md = write(tmp, "overlap.texts.md",
+                       "<!-- deck-forge:id=s01t01 -->\n<a href=\"#\"><div>Details</div></a>\n\n"
+                       "<!-- deck-forge:id=s01t02 -->\nUpdated\n\n"
+                       "<!-- deck-forge:id=s01t03 -->\nChanged\n")
+    overlap_before = overlap.read_bytes()
+    overlap_code = 0
+    try:
+        ET.apply(overlap, overlap_md, overlap, backup=True)
+    except SystemExit as e:
+        overlap_code = e.code
+    check(overlap_code == 2 and overlap.read_bytes() == overlap_before
+          and overlap_bak.read_bytes() == b"original backup"
+          and not (tmp / "overlap.html.bak.1").exists(),
+          "apply: rejects overlapping nested data-text-id targets before writing or backing up")
 
     # --- CLI dispatch: extract/apply via main(), --no-backup honored --------
     html5 = write(tmp, "deck5.html", SAMPLE)

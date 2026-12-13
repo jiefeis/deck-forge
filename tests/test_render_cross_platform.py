@@ -25,6 +25,7 @@ from pptx.util import Inches, Pt
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import render_pptx as renderer
+import forge
 
 
 COLORS = [(32, 100, 160), (196, 75, 46), (57, 142, 74)]
@@ -177,6 +178,36 @@ class CrossPlatformRendering(unittest.TestCase):
     def test_real_windows_com_wrapper(self) -> None:
         self.assertIn(self.exercise_real_engines("auto", allow_missing_com=True), ("powerpoint", "wps"))
 
+    def test_wps_powerpoint_alias_survives_wrapper_and_verifier(self):
+        application = {"name": "Microsoft PowerPoint", "product_name": "WPS Office",
+                       "path": "C:/Kingsoft/office6", "executable_path": "C:/Kingsoft/office6/wpp.exe"}
+        warning = {"code": "renderer-identity-mismatch", "message": "PowerPoint COM used WPS Office."}
+        rows = [{"physical_index": i, "hidden": i == 2, "file": f"slide-{i:03d}.png"} for i in (1, 2, 3)]
+
+        def fake_com(command, name, work):
+            stage = Path(command[command.index("-OutputDir") + 1])
+            for row in rows:
+                Image.new("RGB", (400, 300)).save(stage / row["file"])
+            raw = dict(engine="powerpoint", requested_engine="powerpoint", actual_application=application,
+                       engine_warnings=[warning], slide_count=3, rendered=rows, text_bounds={}, layout_warnings=[])
+            (stage / renderer.MANIFEST).write_text(json.dumps(raw))
+
+        output = self.root / "target"
+        with patch.object(renderer, "os") as mocked_os, patch.object(shutil, "which", return_value="powershell.exe"), \
+                patch.object(renderer, "run_engine", fake_com):
+            mocked_os.name = "nt"
+            renderer.render_pptx(self.source, output, engine="powerpoint", width=400, include_hidden=True)
+        receipt = json.loads((output / renderer.MANIFEST).read_bytes())
+        with self.subTest("published receipt"):
+            self.assertEqual(receipt.get("requested_engine"), "powerpoint")
+            self.assertEqual(receipt.get("actual_application"), application)
+            self.assertEqual(receipt.get("engine_warnings"), [warning])
+        qa = forge.Verification(self.root)
+        with patch.object(qa, "run", return_value=True):
+            self.assertEqual(forge.render(qa, "target", self.source, "powerpoint",
+                                          {"slides": [{"page": i} for i in (1, 2, 3)]}), "powerpoint")
+        self.assertIn({"deck": "target", "check": warning["code"], "detail": warning["message"]}, qa.warnings)
+
     @unittest.skipUnless(importlib.util.find_spec("pypdfium2"), "requires optional pypdfium2")
     def test_pdfium_mapping_bounds_and_short_export(self) -> None:
         exported_colors = COLORS.copy()
@@ -195,6 +226,8 @@ class CrossPlatformRendering(unittest.TestCase):
             output = self.root / "render"
             renderer.render_pptx(self.source, output, engine="libreoffice", width=400)
             receipt = self.assert_pages(output, False)
+            self.assertEqual(receipt.get("requested_engine"), "libreoffice")
+            self.assertEqual(receipt.get("actual_application", {}).get("executable_path"), "soffice")
             warnings = receipt["layout_warnings"]
             self.assertEqual([w["physical_index"] for w in warnings], [1])
             self.assertGreater(warnings[0]["overflow_pt"]["right"], 1.0)
@@ -226,7 +259,7 @@ class CrossPlatformRendering(unittest.TestCase):
                     image.save(stage / row["file"])
             with self.source.open("ab") as live:
                 live.write(b"external edit during render")
-            return "libreoffice", {}, []
+            return {"engine": "libreoffice"}
 
         with patch.object(renderer, "render_libreoffice", change_source):
             with self.assertRaisesRegex(renderer.RenderError, "Source changed"):

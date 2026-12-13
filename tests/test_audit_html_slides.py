@@ -62,6 +62,17 @@ class AuditHtmlSlidesTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("OK", result.stdout)
 
+    def test_script_and_data_errors_are_audit_failures(self) -> None:
+        for script, expected in [("fetch('missing.json')", "missing.json"),
+                                 ("throw Error('startup failed')", "startup failed")]:
+            with self.subTest(script=script):
+                result = self.run_audit(deck(
+                    "<section class='slide active'><h1>Static title</h1></section>"
+                    f"<script>{script}</script>"), "--json")
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                errors = [f["detail"] for f in json.loads(result.stdout)["failures"]]
+                self.assertTrue(any(expected in e for e in errors), errors)
+
     def test_defect_slides_fail_with_named_checks(self) -> None:
         # One defect per slide so every hard check is exercised in one run.
         result = self.run_audit(deck(

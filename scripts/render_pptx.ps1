@@ -128,6 +128,29 @@ function Start-PresentationApp {
     throw "No supported presentation engine is registered (PowerPoint or WPS)."
 }
 
+function Get-PresentationIdentity {
+    param([object]$App)
+    $identity = [ordered]@{ name = ""; path = ""; product_name = ""; company_name = ""; executable_path = "" }
+    try { $identity.name = [string]$App.Name } catch { }
+    try { $identity.path = [string]$App.Path } catch { }
+    # WPS may report "Microsoft PowerPoint". Inspect the executable in the
+    # directory reported by this COM instance, independent of its ProgID.
+    if ($identity.path) {
+        $executables = @(foreach ($name in "POWERPNT.EXE", "wpp.exe") {
+            Get-Item -LiteralPath (Join-Path $identity.path $name) -ErrorAction SilentlyContinue
+        })
+        if ($executables.Count -eq 1) {
+            $identity.executable_path = $executables[0].FullName
+            try {
+                $version = $executables[0].VersionInfo
+                $identity.product_name = $version.ProductName
+                $identity.company_name = $version.CompanyName
+            } catch { }
+        }
+    }
+    return $identity
+}
+
 $source = (Resolve-Path -LiteralPath $InputPptx).Path
 if ([IO.Path]::GetExtension($source).ToLowerInvariant() -ne ".pptx") {
     throw "Input must be a .pptx file: $source"
@@ -156,6 +179,7 @@ $existingApps = @(Get-Process -Name "POWERPNT", "wpp" -ErrorAction SilentlyConti
 $rendered = @()
 $hiddenIndices = @()
 $layoutWarnings = @()
+$engineWarnings = @()
 $measuredTextRanges = 0
 $unavailableTextRanges = 0
 $slideCount = 0
@@ -171,9 +195,20 @@ try {
     $started = Start-PresentationApp -Requested $Engine
     $engineName = $started.Name
     $app = $started.App
-    $processName = if ($engineName -eq "powerpoint") { "POWERPNT" } else { "wpp" }
+    $actualApplication = Get-PresentationIdentity $app
+    $processName = [IO.Path]::GetFileNameWithoutExtension($actualApplication.executable_path)
+    $isMicrosoft = $processName -eq "POWERPNT" -and $actualApplication.company_name -like "*Microsoft*"
+    if ($engineName -eq "powerpoint" -and -not $isMicrosoft) {
+        $warning = @{ code = "renderer-identity-unverified"
+                      message = "Could not verify Microsoft PowerPoint at '$($actualApplication.path)'." }
+        if ($processName -eq "wpp" -or ($processName -and $actualApplication.company_name)) {
+            $warning = @{ code = "renderer-identity-mismatch"
+                          message = "PowerPoint COM rendered with $($actualApplication.product_name) ($($actualApplication.executable_path))." }
+        }
+        $engineWarnings += $warning
+    }
     # COM can return an application the user is already working in.
-    $ownsApp = $processName -notin $existingApps -and $app.Presentations.Count -eq 0
+    $ownsApp = $processName -and $processName -notin $existingApps -and $app.Presentations.Count -eq 0
     if ($ownsApp) {
         try { $app.DisplayAlerts = 0 } catch { }
         try { $app.Visible = 0 } catch { }
@@ -274,6 +309,9 @@ $manifest = [ordered]@{
     source = $source
     source_sha256 = $sourceHashAfter
     engine = $engineName
+    requested_engine = $Engine
+    actual_application = $actualApplication
+    engine_warnings = @($engineWarnings)
     width = $Width
     height = $renderHeight
     include_hidden = [bool]$IncludeHidden

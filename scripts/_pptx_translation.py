@@ -474,7 +474,7 @@ def _load_translation_exceptions(
         path = Path(value).expanduser().resolve()
         config["source"] = str(path)
         try:
-            raw_value = json.loads(path.read_text(encoding="utf-8"))
+            raw_value = json.loads(path.read_text(encoding="utf-8-sig"))
         except json.JSONDecodeError as exc:
             raise AuditError(f"invalid translation exceptions JSON in {path}: {exc}") from exc
         if not isinstance(raw_value, dict):

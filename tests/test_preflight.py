@@ -2,6 +2,7 @@
 
 import contextlib
 import hashlib
+import http.server
 import importlib.util
 import io
 import json
@@ -10,6 +11,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import xml.etree.ElementTree as ET
 import zipfile
@@ -105,6 +107,69 @@ class PreflightTests(unittest.TestCase):
         result, checks = self.report(broken.returncode, broken.stdout, 1)
         self.assertIsNone(result["source"]["page_count"])
         self.assertIn("HTTP 404", checks["page-count"]["reason"])
+
+    def test_cancelled_fetch_then_replacement_counts_loaded_slide(self):
+        path = self.root / "cancel.html"
+        (self.root / "final.json").write_text('{"className":"slide"}', encoding="utf-8")
+        finished = threading.Event()
+
+        class Pending(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(b"{")
+                finished.wait(15)  # Keep the body in flight until Chromium cancels it.
+
+            def log_message(self, *args):
+                pass
+
+        with http.server.HTTPServer(("127.0.0.1", 0), Pending) as server:
+            server.timeout = 15
+            threading.Thread(target=server.handle_request, daemon=True).start()
+            path.write_text(f"""<body><script>(async () => {{
+                const controller = new AbortController();
+                const old = await fetch('http://127.0.0.1:{server.server_port}/old', {{signal: controller.signal}});
+                await old.body.getReader().read();
+                controller.abort();
+                const response = await fetch('final.json');
+                document.body.className = (await response.json()).className;
+            }})()</script></body>""", encoding="utf-8")
+            try:
+                run = self.invoke(path, "--out", "replaced")
+            finally:
+                finished.set()
+        result, _ = self.report(run.returncode, run.stdout, 0)
+        self.assertEqual(result["source"]["page_count"], 1)
+
+    def test_resource_and_javascript_errors_fail_page_count(self):
+        path = self.root / "broken.html"
+        for script, reason in (("fetch('missing.json')", "HTTP 404"),
+                               ("throw Error('startup failed')", "startup failed"),
+                               ("fetch('http://127.0.0.1:1/data').catch(() => {})", "request failed")):
+            with self.subTest(script=script):
+                path.write_text(f'<section class="slide"></section><script>{script}</script>', encoding="utf-8")
+                run = self.invoke(path, "--out", reason)
+                result, checks = self.report(run.returncode, run.stdout, 1)
+                self.assertIn(reason, checks["page-count"]["reason"])
+                self.assertIsNone(result["source"]["page_count"])
+
+    def test_bom_html_uses_raw_bytes_and_detects_a_resave(self):
+        path = self.root / "deck.html"
+        path.write_text('<section class="slide"></section>', encoding="utf-8-sig")
+        before = hashlib.sha256(path.read_bytes()).hexdigest()
+        with patch.object(forge.Verification, "run", self.environment_ok):
+            result, _ = self.in_process(path, "bom", expected=0)
+        self.assertEqual((result["source"]["sha256"], result["source"]["page_count"]), (before, 1))
+
+        def resave(qa, name, script, args):
+            path.write_text('<section class="slide">edited</section>', encoding="utf-8-sig")
+            return self.environment_ok(qa, name, script, args)
+        with patch.object(forge.Verification, "run", resave):
+            result, checks = self.in_process(path, "stale-html")
+        self.assertEqual(result["source"]["sha256"], before)
+        self.assertEqual(checks["inputs-unchanged"]["status"], "FAIL")
+        self.assertEqual(checks["page-count"]["status"], "FAIL")
 
     def test_browser_option_reaches_both_environment_and_html_count(self):
         path = self.root / "deck.html"

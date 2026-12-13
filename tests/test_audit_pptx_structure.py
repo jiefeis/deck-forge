@@ -183,14 +183,19 @@ def make_pptx(
     ET.SubElement(theme, q(A_NS, "themeElements"))
 
     content_types = ET.Element(q(CT_NS, "Types"))
-    ET.SubElement(
-        content_types,
-        q(CT_NS, "Default"),
-        {"Extension": "xml", "ContentType": "application/xml"},
-    )
+    ET.SubElement(content_types, q(CT_NS, "Override"), {
+        "PartName": "/ppt/presentation.xml",
+        "ContentType": "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
+    })
+    for extension, content_type in (
+        ("xml", "application/xml"), ("rels", "application/vnd.openxmlformats-package.relationships+xml"),
+        ("png", "image/png"), ("bin", "application/vnd.openxmlformats-officedocument.oleObject"),
+    ):
+        ET.SubElement(content_types, q(CT_NS, "Default"), Extension=extension, ContentType=content_type)
 
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("[Content_Types].xml", xml_bytes(content_types))
+        zf.writestr("_rels/.rels", relationships([("rId1", R_NS + "/officeDocument", "ppt/presentation.xml")]))
         zf.writestr("ppt/presentation.xml", xml_bytes(presentation))
         zf.writestr("ppt/_rels/presentation.xml.rels", relationships(pres_rels))
         for slide_id in slide_ids:
@@ -287,6 +292,26 @@ class AuditPptxStructureTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
+
+    def test_report_rejects_input_hardlink_and_replaces_existing_report(self):
+        source = make_pptx(self.tmp / "original.pptx")
+        report = self.tmp / "report.json"
+        report.hardlink_to(source)
+        before = source.read_bytes()
+        self.assertEqual(run_cli("manifest", source, "-o", report).returncode, 2)
+        self.assertEqual(source.read_bytes(), before)
+        report.unlink()
+        previous = self.tmp / "previous.txt"
+        previous.write_bytes(b"prior report")
+        report.hardlink_to(previous)
+        self.assertEqual(run_cli("manifest", source, "--json", "-o", report).returncode, 0)
+        self.assertEqual(previous.read_bytes(), b"prior report")
+        self.assertTrue(json.loads(report.read_bytes())["integrity_ok"])
+
+    def test_exceptions_accept_utf8_bom(self):
+        path = self.tmp / "exceptions.json"
+        path.write_text('{"version":1}', encoding="utf-8-sig")
+        self.assertEqual(AUDIT._load_translation_exceptions(path)["issues"], [])
 
     def test_manifest_uses_true_order_and_is_read_only(self) -> None:
         pptx = make_pptx(self.tmp / "deck.pptx", order=(257, 256), hidden=frozenset({256}))

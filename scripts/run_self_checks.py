@@ -17,6 +17,7 @@ REQUIRED_MODULES = (
     ("lxml", "lxml"),
     ("pptx", "python-pptx"),
     ("PIL", "Pillow"),
+    ("numpy", "numpy"),  # tests/test_export_pptx.py diff helper
 )
 
 # unittest summary lines: "OK (skipped=3)", "FAILED (failures=1, skipped=2)".

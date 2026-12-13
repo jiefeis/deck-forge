@@ -64,7 +64,9 @@ column, bar, line, scatter, pie and doughnut. Edit only the entries in the reque
 If the plan lists multiple caches for one workbook cell, its single target updates them together.
 Numeric data and numeric/date categories retain their values and formats. Editing a supported
 workbook-backed label updates both its chart cache and its embedded Excel cell. Review the
-reported limitations for external sources and unsupported charts. Account separately for text in
+reported limitations for external sources and unsupported charts. An unsupported chart or unsafe
+workbook source stops `extract` with its slide and shape; report it as a blocker instead of skipping
+it. Account separately for text in
 images, SmartArt or other parts outside the plan.
 
 ## Compare the saved artifacts

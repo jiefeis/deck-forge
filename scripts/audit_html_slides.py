@@ -11,7 +11,8 @@ HARD FAILURES (exit 1) — deterministic bugs in the deliverable:
   - zero slides, or --expect-slides mismatch
   - active slide box is not exactly 1920x1080 at the stage origin
     (the exporter clips that region; anything else exports wrong)
-  - failed font/stylesheet/image/media/script requests, or an errored FontFace
+  - uncaught JavaScript errors, asset/fetch/XHR failures other than request
+    cancellation, or an errored FontFace
   - a --require-font family that did not resolve
   - broken or never-loaded <img>
   - clipped text: glyph rects extending past a clipping ancestor's box on the
@@ -230,25 +231,13 @@ def audit(input_html: Path, expect_slides: int | None,
     def warn(slide: int | None, check: str, detail: str) -> None:
         warnings.append({"slide": slide, "check": check, "detail": detail})
 
-    tracked = {"stylesheet", "font", "image", "media", "script"}
-    net_failures: list[str] = []
     httpd, port = _exporter._start_server(input_html.parent)
     try:
         with sync_playwright() as p:
             browser = _exporter.launch_chromium(p, browser_executable)
             try:
                 page = browser.new_page(viewport={"width": 1920, "height": 1080})
-                # ERR_ABORTED is routinely benign (media range requests,
-                # cancelled speculative loads); real font/image damage still
-                # surfaces via FontFace status and the broken-image check.
-                page.on("requestfailed", lambda req: net_failures.append(
-                    f"request failed: [{req.resource_type}] {req.url} ({req.failure})")
-                    if req.resource_type in tracked
-                    and "ERR_ABORTED" not in str(req.failure or "") else None)
-                page.on("response", lambda resp: net_failures.append(
-                    f"HTTP {resp.status}: [{resp.request.resource_type}] {resp.url}")
-                    if resp.status >= 400 and resp.request.resource_type in tracked
-                    else None)
+                page_errors = _exporter.track_page_errors(page)
                 page.goto(f"http://127.0.0.1:{port}/{quote(input_html.name)}",
                           wait_until="networkidle")
                 page.add_style_tag(content=_exporter.EXPORT_CSS)
@@ -350,7 +339,7 @@ def audit(input_html: Path, expect_slides: int | None,
         finally:
             httpd.server_close()
 
-    for item in dict.fromkeys(net_failures):
+    for item in dict.fromkeys(page_errors):
         fail(None, "resource-error", item)
 
     return {"status": "FAIL" if failures else "OK", "slides": count,
