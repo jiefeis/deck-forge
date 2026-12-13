@@ -140,9 +140,13 @@ def _is_editable_leaf(element) -> bool:
         return False
     if not "".join(element.itertext()).strip():
         return False
-    return all(
-        (not isinstance(node.tag, str) or node.tag.casefold() in INLINE_TAGS)
-        and not (isinstance(node.tag, str) and node.get("data-text-id"))
+    if not all(
+        not isinstance(child.tag, str) or child.tag.casefold() in INLINE_TAGS
+        for child in element
+    ):
+        return False
+    return not any(
+        isinstance(node.tag, str) and node.tag.casefold() in TEXT_CONTAINER_TAGS
         for node in element.iter()
         if node is not element
     )

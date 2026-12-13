@@ -284,10 +284,54 @@ def run():
     )
     ET.apply(nested, nested_md, nested, backup=False)
     reopened = ET._parse_document(nested)
-    check("Updated" in reopened.text_content() and "Changed" in reopened.text_content()
-          and "Details" not in reopened.text_content(),
+    inner_div = reopened.xpath("//a/div")[0]
+    check(inner_div.text_content() == "Updated" and reopened.xpath("//p")[0].text_content() == "Changed"
+          and inner_div.get("data-text-id") in nested_ids,
           "apply: nested block round-trip writes every edit and keeps ids valid")
     ET.apply(nested, nested_md, nested, backup=False)  # second apply stays valid
+
+    # inline wrappers containing non-container tags or pre-stamped inline ids stay extractable
+    inline_deep = write(tmp, "inline-deep.html",
+                        '<section class="slide">'
+                        '<p>Year <span><time>2026</time></span></p>'
+                        '<p><a href="#"><img src="x.png">Caption</a></p>'
+                        '<figcaption><strong data-text-id="note-1">Alpha</strong>'
+                        '<span data-text-id="note-2">Beta</span></figcaption>'
+                        '<p>Hello <span data-text-id="inline-x">world</span>!</p>'
+                        '</section>')
+    inline_md = inline_deep.with_suffix(".texts.md")
+    ET.extract(inline_deep, inline_md, backup=False)
+    inline_parsed = ET._parse_texts(inline_md.read_text(encoding="utf-8"))
+    check(len(inline_parsed) == 4
+          and any("2026" in v for v in inline_parsed.values())
+          and any("Caption" in v for v in inline_parsed.values())
+          and any("Alpha" in v and "Beta" in v for v in inline_parsed.values())
+          and any("Hello" in v and "world" in v for v in inline_parsed.values()),
+          "extract: keeps inline wrappers with <time>, <img>, and pre-stamped inline ids")
+    inline_md.write_text(
+        inline_md.read_text(encoding="utf-8").replace("2026", "2027").replace("Beta", "Gamma").replace("world", "deck"),
+        encoding="utf-8",
+    )
+    ET.apply(inline_deep, inline_md, inline_deep, backup=False)
+    inline_after = ET._parse_document(inline_deep)
+    check(inline_after.xpath("//time")[0].text == "2027"
+          and inline_after.xpath("//*[@data-text-id='note-2']")[0].text == "Gamma"
+          and inline_after.xpath("//*[@data-text-id='inline-x']")[0].text == "deck",
+          "apply: deep inline tags and pre-stamped inline children round-trip intact")
+
+    # bundled example consulting-visuals must not lose its caption/equation blocks
+    example_src = ROOT / "examples" / "consulting-visuals" / "index.html"
+    if example_src.is_file():
+        ex_html = tmp / "consulting-visuals.html"
+        ex_html.write_bytes(example_src.read_bytes())
+        ex_md = tmp / "consulting-visuals.texts.md"
+        ET.extract(ex_html, ex_md, backup=False)
+        ex_parsed = ET._parse_texts(ex_md.read_text(encoding="utf-8"))
+        ex_blob = "\n".join(ex_parsed.values())
+        check(len(ex_parsed) == 32
+              and "AI 概念图 · 非真实工厂或客户案例" in ex_blob
+              and "100 − 12 − 8 + 5 = 85" in ex_blob,
+              "extract: consulting-visuals preserves all 32 editable blocks including captions and equations")
 
     # legacy pre-stamped overlapping targets must abort before touching HTML or backups
     overlap = write(tmp, "overlap.html",
