@@ -74,7 +74,7 @@ def write(tmp: Path, name: str, text: str) -> Path:
 
 
 def run():
-    tmp = Path(tempfile.mkdtemp(prefix="deckforge-test-"))
+    tmp = Path(tempfile.mkdtemp(prefix="deckforge-test-")).resolve()
     html = write(tmp, "deck.html", SAMPLE)
     texts = tmp / "deck.texts.md"
 
