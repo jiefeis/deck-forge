@@ -269,6 +269,47 @@ def run():
     check("## 标题写法" in html4.read_text(encoding="utf-8"),
           "round-trip: '## ' body line survives an unedited apply")
 
+    # --- nested container inside inline wrapper (div > a > div) -------------
+    nested = write(tmp, "nested.html",
+                   '<section class="slide"><div><a href="#"><div>Details</div></a></div>'
+                   '<p>Separate</p></section>')
+    nested_md = nested.with_suffix(".texts.md")
+    ET.extract(nested, nested_md, backup=False)
+    nested_ids = ET._parse_texts(nested_md.read_text(encoding="utf-8"))
+    check(len(nested_ids) == 2 and sorted(nested_ids.values()) == ["Details", "Separate"],
+          "extract: skips outer container wrapping nested block via inline tag")
+    nested_md.write_text(
+        nested_md.read_text(encoding="utf-8").replace("Details", "Updated").replace("Separate", "Changed"),
+        encoding="utf-8",
+    )
+    ET.apply(nested, nested_md, nested, backup=False)
+    reopened = ET._parse_document(nested)
+    check("Updated" in reopened.text_content() and "Changed" in reopened.text_content()
+          and "Details" not in reopened.text_content(),
+          "apply: nested block round-trip writes every edit and keeps ids valid")
+    ET.apply(nested, nested_md, nested, backup=False)  # second apply stays valid
+
+    # legacy pre-stamped overlapping targets must abort before touching HTML or backups
+    overlap = write(tmp, "overlap.html",
+                    '<section class="slide"><div data-text-id="s01t01"><a href="#">'
+                    '<div data-text-id="s01t02">Details</div></a></div>'
+                    '<p data-text-id="s01t03">Separate</p></section>')
+    overlap_bak = write(tmp, "overlap.html.bak", "original backup")
+    overlap_md = write(tmp, "overlap.texts.md",
+                       "<!-- deck-forge:id=s01t01 -->\n<a href=\"#\"><div>Details</div></a>\n\n"
+                       "<!-- deck-forge:id=s01t02 -->\nUpdated\n\n"
+                       "<!-- deck-forge:id=s01t03 -->\nChanged\n")
+    overlap_before = overlap.read_bytes()
+    overlap_code = 0
+    try:
+        ET.apply(overlap, overlap_md, overlap, backup=True)
+    except SystemExit as e:
+        overlap_code = e.code
+    check(overlap_code == 2 and overlap.read_bytes() == overlap_before
+          and overlap_bak.read_bytes() == b"original backup"
+          and not (tmp / "overlap.html.bak.1").exists(),
+          "apply: rejects overlapping nested data-text-id targets before writing or backing up")
+
     # --- CLI dispatch: extract/apply via main(), --no-backup honored --------
     html5 = write(tmp, "deck5.html", SAMPLE)
     script = str(ROOT / "scripts" / "edit_texts.py")

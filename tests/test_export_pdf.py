@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import http.server
 import io
@@ -251,6 +252,21 @@ class ExportPdfTests(unittest.TestCase):
                         self.assertEqual((recovery / old_name).read_bytes(), contents)
                     if phase == "restore":
                         self.assertEqual((recovery / f"moved-{name}").read_bytes(), previous[name])
+
+    def test_unsupported_hardlinks_abort_before_moving_existing_pngs(self) -> None:
+        pdf, pngs = self.export_fixture(["blue", "green"])
+        old_pdf = pdf.read_bytes()
+        previous = {p.name: p.read_bytes() for p in pngs.iterdir()}
+
+        def deny_link(src, dst):
+            raise OSError(errno.ENOTSUP if hasattr(errno, "ENOTSUP") else errno.EPERM,
+                          "hardlinks not supported", str(src), None, str(dst))
+
+        with patch.object(os, "link", deny_link), self.assertRaisesRegex(OSError, "hardlink"):
+            self.export_fixture(["red"], pngs)
+        self.assertEqual(pdf.read_bytes(), old_pdf)
+        self.assertEqual({p.name: p.read_bytes() for p in pngs.iterdir()}, previous)
+        self.assertFalse((pngs / ".deck-forge-png-recovery").exists())
 
     def test_locked_new_directory_does_not_mask_pdf_failure(self) -> None:
         pdf, pngs = self.temp / "deck.pdf", self.temp / "pngs"

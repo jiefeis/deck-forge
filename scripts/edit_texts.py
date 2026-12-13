@@ -141,8 +141,10 @@ def _is_editable_leaf(element) -> bool:
     if not "".join(element.itertext()).strip():
         return False
     return all(
-        not isinstance(child.tag, str) or child.tag.casefold() in INLINE_TAGS
-        for child in element
+        (not isinstance(node.tag, str) or node.tag.casefold() in INLINE_TAGS)
+        and not (isinstance(node.tag, str) and node.get("data-text-id"))
+        for node in element.iter()
+        if node is not element
     )
 
 
@@ -255,6 +257,13 @@ def apply(
     missing = requested.keys() - elements.keys()
     if missing:
         _fail("IDs not found in HTML: " + ", ".join(sorted(missing)))
+    targeted = {elements[text_id]: text_id for text_id in requested}
+    overlapping = sorted(
+        text_id for element, text_id in targeted.items()
+        if any(ancestor in targeted for ancestor in element.iterancestors())
+    )
+    if overlapping:
+        _fail("overlapping nested data-text-id targets: " + ", ".join(overlapping))
 
     changed = 0
     for text_id, replacement in requested.items():

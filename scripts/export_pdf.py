@@ -404,6 +404,18 @@ def _publish_pngs(directory: Path | None, shots: list[str]):
             staged.unlink()
 
         try:
+            probe_src, probe_dst = stage / ".link-probe", stage / ".link-probe-dst"
+            probe_src.write_bytes(b"")
+            try:
+                os.link(probe_src, probe_dst)
+            except OSError as exc:
+                raise OSError(
+                    f"export_pdf: --keep-pngs requires hardlink support in {directory}; "
+                    f"choose a directory on a filesystem that supports hardlinks: {exc}"
+                ) from exc
+            finally:
+                probe_dst.unlink(missing_ok=True)
+                probe_src.unlink(missing_ok=True)
             owned = _owned_png_outputs(directory)
             for old, digest in owned.items():
                 backup = shutil.copy2(old, stage / old.name)
