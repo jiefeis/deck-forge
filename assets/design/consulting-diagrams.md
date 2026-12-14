@@ -1,9 +1,9 @@
 # Consulting diagrams: from evidence to editable exhibits
 
-Read when a new or authorized redesigned page needs a relationship diagram.
-Use `visual-evidence.md` for asset sourcing and factual boundaries. Preserve
-native-edit scope, template geometry, and package rules; this guide does not
-authorize redesign during translation or minimal edits.
+Optional reference for difficult relationships, proportional diagrams or
+requested examples. See [visual evidence](visual-evidence.md) for sourcing
+help. Preserve native-edit scope, template geometry and package rules.
+Translation or minimal edits confer no redesign authority.
 
 ## Contents
 
@@ -62,8 +62,8 @@ the intended measure or give illustrative values the appearance of measurement.
 
 ## Write a compact drawing brief
 
-Add these facts to the existing page outline or an HTML comment; a separate
-schema or planning file is unnecessary for a small diagram:
+For a complex drawing, you can collect useful details in an existing outline
+or HTML comment. A written brief is optional.
 
 - **Claim:** the one conclusion this page supports, or the question it explains.
 - **Objects:** exact labels, roles, grouping and source; one identity per object.
@@ -81,8 +81,10 @@ Keep unknown participants, timings, thresholds and causal claims unresolved.
 
 ## Construct the exhibit
 
-1. Build the semantic skeleton with native text, boxes and connectors before
-   polishing. Check every object and relation against the brief. Do not add
+Use these techniques in whatever order helps.
+
+1. Sketch the structure with native text, boxes and connectors.
+   Check every object and relation against the source. Do not add
    symmetry, reciprocal arrows, closure, or duplicated nodes for visual balance.
 2. Assign the main reading direction and group boundaries. Reserve a separate
    corridor for exceptions and returns. Space from actual label bounds, not
@@ -226,10 +228,10 @@ Trace both directions: every required relationship appears, and every drawn
 connector has a justified meaning. Strip color mentally; if the relation becomes
 unreadable, labels/grouping must improve. Color cannot carry the entire logic.
 
-Repair in this order: clarify grouping/main path → move an annotation → widen
-the relevant gap or route corridor → change the route → simplify only redundant
-wording → separate a genuinely different analytical question. Do not delete an
+Possible repairs include clarifying groups, moving an annotation, widening
+a gap, rerouting a connector, trimming redundant wording or separating a
+genuinely different analytical question. Do not delete an
 essential edge, invent an alias, or shrink labels just to clear an overlap.
 
-Use HTML/PDF and native scope audits afterwards, with an actual visual pass.
+Run the applicable HTML/PDF or native scope audits and inspect the result.
 Those checks do not know whether a cause is true or a matrix score is justified.

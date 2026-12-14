@@ -1,7 +1,7 @@
 /* ===========================================
-   FIXED 16:9 STAGE: MANDATORY BASE STYLES
-   Include this ENTIRE file in every presentation.
-   Slides are authored at 1920×1080 and scaled as a whole.
+   OPTIONAL STARTER FOR A FIXED 16:9 STAGE
+   This example scales a 1920×1080 stage as a whole.
+   Custom layouts can follow the export contract in ../../tracks/html-build.md.
    =========================================== */
 
 /* 1. Lock the browser viewport */
@@ -36,7 +36,7 @@ body {
 }
 
 /* 4. Slides stack inside the fixed stage.
-   Content must be laid out at 1920×1080, not reflowed per device. */
+   The starter keeps the same composition at every viewport size. */
 .slide {
     position: absolute;
     inset: 0;
@@ -76,8 +76,8 @@ svg {
     z-index: 1000;
 }
 
-/* 7. Print one fixed-size slide per page.
-   @page sits outside @media print per the CSS spec; it only applies when printing. */
+/* 7. Optional browser printing. The PDF exporter captures screen styles.
+   Check page breaks and reveal states separately if direct printing is needed. */
 @page {
     size: 1920px 1080px;
     margin: 0;

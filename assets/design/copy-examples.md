@@ -1,8 +1,10 @@
 # Client-facing slide copy examples
 
-Use these editorial examples for Chinese-language diagnosis and proposal pages. Check each rewrite
-against the customer's actual wording, evidence, and authorized scope. Preserve claims, dates,
-scores, framework names and qualifications. Use the page's actual layout and render to decide fit.
+Optional examples for Chinese-language client copy. Consult the relevant passage when
+requested or when tone is difficult. Check each rewrite against the customer's actual
+wording, evidence and authorized scope. Preserve claims, dates, scores, framework names,
+attribution and qualifications. Get authorization before changing commitments or dropping facts.
+Judge fit in the page's actual layout and render.
 
 ## Contents
 
@@ -11,11 +13,9 @@ scores, framework names and qualifications. Use the page's actual layout and ren
 
 ## Client-facing diagnosis copy (distilled from real editor passes)
 
-Apply when the deck evaluates the CLIENT's own plan/work (诊断、审视、评估页) and
-the client will read it. Rules 1–4 and 7 apply to ANY page the client will
-read — BD included (next section); rules 5, 6, 8, 9 are diagnosis-page
-mechanics. Every rule below comes from a real editor rewriting AI-drafted
-diagnosis pages before sending to the client.
+These edits came from a diagnosis of the client's own plan (诊断、审视、评估页).
+Examples 1–4 and 7 may also help with proposals. Follow the client's terminology,
+tone and required disclosures whenever they differ from these examples.
 
 1. **对事不对人 — soften attack verbs, drop attribution.**
    - 人为割裂 → 有割裂；与业务价值脱钩 → 与业务价值没有联系；方案没回答 →
@@ -53,11 +53,10 @@ diagnosis pages before sending to the client.
 
 ## Client-facing BD copy (distilled from a real client-side edit)
 
-Apply when the deck asks the client to agree to a next step（BD/credentials/
-提案页）and the client will read it. Distilled from a client-side
-ex-consultant's own pass over an AI-drafted BD deck — 90% of his edits were
-deletions. Rules 1–2 are BD-specific; 3–6 apply to any client-facing formal
-deck.
+These examples come from a proposal asking the client to agree to a next step
+（BD/credentials/提案页）. In this case a former consultant on the client side
+made mostly deletions (90% of edits). Examples 1–2 address proposals specifically.
+The others may help with formal client copy.
 
 1. **承诺性数字：只写敢兜底的数。** 未来动作的量化表述，给不出出处、不敢写进
    合同的，降级或删除：「8–15 名骨干」→「若干名」；「15–25 人访谈」删数字。
@@ -79,9 +78,8 @@ deck.
 4. **稻草人对比句：不贬低虚构的差版本抬自己。** 「不是领导指定的」「而不是停
    在『我们要加强 XX』」「只做两个角色」的「只」——删。否定句的唯一合法用途
    是消除读者真实存在的顾虑：「陪跑不是长期驻场」「而不是再交一份报告」保留。
-   测试：这句否定回应的是谁提出过的哪条顾虑？答不上来就删；顾虑清单以
-   storyline 的 objection beats 与客户说过的话为准（[storyline examples](storyline.md)
-   → "Deck archetypes"），不自行虚构顾虑。
+   测试时可问这句话回应了谁提出的哪条顾虑。以客户实际说过的话为准，不自行虚构顾虑。
+   如需整理异议，可参考[故事线示例](storyline.md)中的 “Deck archetypes”。
 
 5. **可推敲性：每个结论能答「这是谁、在哪次交付里说的」。** AI 归纳的因果
    （「……因此同时承接双重职能」的「因此」）冒充调研发现，被追问即穿帮——宁

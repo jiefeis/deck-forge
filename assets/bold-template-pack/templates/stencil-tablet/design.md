@@ -324,7 +324,7 @@ This policy has higher priority than any source-template responsive behavior des
 
 This policy applies even if the source template was originally implemented with viewport-fluid CSS such as `100vw`, `100vh`, `vw`, `vh`, or `clamp()`. Treat those values as design proportions to translate into 1920×1080 stage coordinates, not as live responsive rules in the generated deck.
 
-Author against the skill's fixed-stage model: the full [fixed-stage CSS](../../../html/viewport-base.css) inline, .slide/.active slides scaled as one unit (transform: scale(), origin 0 0) per the [HTML skeleton](../../../html/html-template.md). Do not reference deck-stage.js (not bundled). Translate any data-anim/data-delay/.is-active entrance vocabulary from the source design into the deck's .reveal + .slide.visible convention. Render each slide at 1920×1080 and verify rendered screenshots for both text overflow and panel overlap.
+Follow the [HTML guide’s export contract](../../../../tracks/html-build.md). The [fixed-stage CSS](../../../html/viewport-base.css) and [HTML skeleton](../../../html/html-template.md) are optional starting points. Do not reference deck-stage.js (not bundled). Translate any data-anim/data-delay/.is-active entrance vocabulary from the source design into the deck's .reveal + .slide.visible convention. Render each slide at 1920×1080 and verify rendered screenshots for both text overflow and panel overlap.
 
 Page numbers or footers that must appear in the exported PDF must be slide-internal elements (for example, .foot or .pageno inside a slide); never use the reserved deck-chrome classes (.progress-bar, .slide-counter) — export_pdf.py strips them.
 
@@ -679,7 +679,7 @@ The 540px section-divider numeral pattern is one of the system's strongest momen
 
 ## Known Gaps
 
-- Slide scaling and navigation come from the skill's fixed-stage model (viewport-base.css plus the deck's inline controller), not an external script.
+- Slide scaling and navigation can use the optional starter (viewport-base.css with html-template.md) or your own self-contained fixed-stage scaler and navigation, not an external script.
 - All four font families (Stardos Stencil, Bowlby One, Barlow Condensed, Inter) load from Google Fonts. If fonts fail, fallbacks (serif, sans-serif, Helvetica, Arial) lose the stencil and condensed personality entirely.
 - Stardos Stencil is a single-weight typeface — there is no weight axis. The system uses font-weight: 700 as a label but the face actually has only one weight; specifying 400 in the quote-text token renders nearly identically.
 - Bowlby One appears in exactly one place (the 320px quote-mark). It is a heavyweight asset for a single glyph; if the quote panel is unused, Bowlby One is dead weight in the font load.

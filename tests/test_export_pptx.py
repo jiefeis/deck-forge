@@ -11,6 +11,8 @@ import unittest
 from pathlib import Path
 from urllib.parse import quote, unquote
 
+from test_audit_html_slides import ORIGINAL_HTML
+
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "export_pptx.py"
@@ -110,6 +112,25 @@ class ExportPptxTests(unittest.TestCase):
         self.assertEqual(str(red[0].font.color.rgb), "FF0000")
         self.assertTrue(all(sh.text_frame._txBody.find(NS_A + "bodyPr").find(NS_A + "noAutofit") is not None
                             for sh in texts), "autofit must be disabled")
+
+    def test_original_grid_has_editable_text_on_both_slides(self) -> None:
+        from pptx import Presentation
+
+        self.html.write_text(ORIGINAL_HTML, encoding="utf-8")
+        out = self.temp / "grid.pptx"
+        result = run("build", str(self.html), str(out), "--font", "Arial")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        slides = Presentation(out).slides
+        self.assertEqual(len(slides), 2)
+        for slide, expected in zip(slides, [["Alpha", "One"], ["Beta", "Two"]]):
+            boxes = [s for s in slide.shapes if s.has_text_frame and s.text]
+            self.assertEqual([s.text for s in boxes], expected)
+            for box in boxes:
+                # A hidden page can retain its strings in collapsed text boxes.
+                text_run, = box.text_frame.paragraphs[0].runs
+                self.assertEqual(text_run.text, box.text)
+                self.assertGreater(box.width, 2 * text_run.font.size, box.text)
+                self.assertGreaterEqual(box.height, text_run.font.size, box.text)
 
     def test_image_only_places_one_full_bleed_picture(self) -> None:
         out = self.temp / "img.pptx"

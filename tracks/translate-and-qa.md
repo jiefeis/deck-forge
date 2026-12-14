@@ -1,117 +1,96 @@
 # Translate, polish or compare a deck
 
-For translation or an authorized copy edit, save a copy in the requested format. An ordinary PPTX
-translation stays native. For an audit or version comparison, leave every input untouched. Keep
-reports, manifests and renders in a separate working folder.
+For a report, go straight to [read-only comparison](#read-only-comparison). For edits, keep the requested
+format and use a copy. Translate an existing PowerPoint natively. Put reports and renders in fresh scratch folders.
 
-## Contents
+## Local wording edits
 
-- [Identify the pages and content](#identify-the-pages-and-content)
-- [Translate and fit the existing roles](#translate-and-fit-the-existing-roles)
-- [Compare the saved artifacts](#compare-the-saved-artifacts)
+- For specific PPTX words or boxes follow the [native targeted edit](pptx-native.md#a-targeted-edit), from baseline through final checks.
+- For HTML use a [scoped patch](html-build.md#revise-within-scope). Preserve unrelated bytes, encoding and line endings.
+- Check each target box against the original and preserve other text. Explain that the language scan covers
+  the whole deck even with `--allow-slides`. Never broaden edits or exceptions to clear unrelated text.
 
-## Identify the pages and content
+## Wording and fit
 
-Record the exact source, target, hashes and operation. Compare actual content when names such as
-“v2” and “final” are ambiguous. Map physical page, stable slide ID, hidden state, visible ordinal,
-displayed marker, title, source page and content anchors. Use the package's presentation order.
-For a native translation, run `python scripts/forge.py preflight project/source.pptx --out scratch/baseline`
-to record the environment, SHA-256, physical page count and hidden pages. For a full object inventory
-use `python scripts/audit_pptx_structure.py manifest project/source.pptx --json -o scratch/before.json`.
-Corroborate reordered versions by titles, distinctive content and render evidence. A true-order
-fallback is provisional until the mapping is reviewed. Keep source facts, permitted terminology,
-page-level exceptions, output format and authorized text properties explicit.
+Preserve title intent (question or statement), fused headings, emphasis, numbering, approved wording and
+hidden originals. Match the reader's tone and vocabulary. Keep product names and parallel role labels.
+Check owners, actions, dates, units, score scales, qualifiers and attribution against the original source.
+Use [copy examples](../assets/design/copy-examples.md) only on request or for a specific wording problem.
 
-Read-only audit requests go straight to **Compare the saved artifacts**. Report differences by
-physical page and element, distinguishing a hidden-state or package change from a visual change.
-A problem found on a sample page warrants checking every page for that pattern. Keep the findings
-and the authority to fix them separate.
+Shorten the translation without dropping meaning before considering smaller type. Changing type size,
+boxes or line breaks needs permission. Check bilingual pairs, CJK glyphs, punctuation, line breaks and fallback.
+Verify OCR against the original pixels, including signs, decimals, small legends, symbols and units.
 
-## Translate and fit the existing roles
+## Whole PowerPoint translation
 
-1. Inventory titles, subtitles, labels, body, captions, source notes, tables, chart titles, axes,
-   series, categories, diagram labels and text embedded in images. Map each source role to its target.
-   Preserve title intent (statement or question), a fused heading, emphasis, numbering, originals
-   hidden for reference and any agreed verbatim wording. Verify OCR against the original pixels,
-   especially minus signs, decimal separators, units, symbols and small legends.
-2. Work on a copy. For PPTX, edit native text runs, table cells and chart fields while retaining
-   source layout, paragraph structure, shape IDs, formatting and package relationships. Avoid
-   exporters that normalize shared masters, hidden flags, IDs or unrelated parts. For HTML,
-   patch only the authorized strings and preserve unrelated source bytes, encoding and line endings.
-3. Translate for the actual reader. Shorten wording before reducing type, keep labels parallel,
-   preserve qualifiers, dates, score scales and attributions, and keep role labels separate from
-   their descriptions. Widen existing boxes or adjust breaks only if permitted. Check real CJK
-   glyphs, punctuation, font fallback and paired English/Chinese labels. Use Unicode arrows for
-   actual relationships and verify their rendered shapes.
-4. For a wording polish, replace vague agency and promises with evidenced actions and owners.
-   “业务与 IT 形成落地飞轮” might become “业务每周定验收口径，IT 安排上线” **if the source supports both**.
-   Keep established product names and the client's vocabulary. A static copy finding is a prompt
-   to read the passage in context. Review [client-facing copy examples](../assets/design/copy-examples.md)
-   for diagnosis and proposal pages. If available, `humanizer-zh` can suggest phrase-level edits
-   for a Chinese “去 AI 味” request. Preserve approved wording and review each suggestion in its box.
-5. For a whole PPTX, extract one translation plan. Fill in the `target` strings for the entries
-   to change, leaving names or already-translated text as `null`. Apply the plan to the exact
-   source it identifies. Both commands take a new output path.
+Before editing run `python scripts/forge.py preflight source.pptx --out scratch/baseline` and
+`python scripts/audit_pptx_structure.py manifest source.pptx --json -o scratch/before.json`.
+Use the [native safeguards](pptx-native.md) for editors, scope and delivery. Record a stable slide ID map
+before writing. Follow `ppt/presentation.xml` relationships through every physical page, including hidden ones.
+If order or numbering shifts, record physical index, ID, hidden state, visible ordinal, displayed marker,
+title and corresponding source page. Confirm with distinctive content. Keep order fallback provisional.
 
-~~~sh
-python scripts/translate_pptx.py extract project/source.pptx scratch/translation.json
-python scripts/translate_pptx.py apply project/source.pptx scratch/translation.json project/translated.pptx
-~~~
+Match every source box to one target role. Include titles, subtitles, body, footnotes, labels, tables, captions,
+diagram and image text, chart titles, axes, series and categories. Mark each as translated or document an
+exact page and box exception with its reason. Shorter copy still needs complete coverage.
 
-The plan includes slide text, tables, native chart titles, series names and text categories
-across physical slides, including hidden slides. Supported classic single-plot charts include
-column, bar, line, scatter, pie and doughnut. Edit only the entries in the requested scope.
-If the plan lists multiple caches for one workbook cell, its single target updates them together.
-Numeric data and numeric/date categories retain their values and formats. Editing a supported
-workbook-backed label updates both its chart cache and its embedded Excel cell. Review the
-reported limitations for external sources and unsupported charts. An unsupported chart or unsafe
-workbook source stops `extract` with its slide and shape; report it as a blocker instead of skipping
-it. Account separately for text in
-images, SmartArt or other parts outside the plan.
+1. Extract once with `python scripts/translate_pptx.py extract source.pptx scratch/translation.json`.
+   This covers slide text, tables and supported classic single-plot column, bar, line, scatter, pie and doughnut
+   chart labels. An unsupported chart or unsafe workbook stops extraction. Report the blocking slide and shape.
+2. Edit only `target` in the UTF-8 plan. Leave approved unchanged text as `null`. Where `source_runs` exists,
+   one string per run can preserve emphasis and links. Keep paragraphs, fields, IDs, formatting and relationships.
+   Check `manual_review`, images, SmartArt, fields, shared parts and notes separately. Report any uncovered text.
+3. Apply to the exact SHA-256-bound source. Both commands require new destinations.
+   `python scripts/translate_pptx.py apply source.pptx scratch/translation.json translated.pptx`
+   Check all caches sharing each translated label against its embedded workbook cell. Preserve numeric data,
+   date categories, formats and formulas. Check chart links, point counts and cells in the later `native-charts.json` audit.
 
-## Compare the saved artifacts
+## Verify the saved translation
 
-~~~sh
-python scripts/forge.py verify-pptx project/translated.pptx --source project/source.pptx --allow-slides 1-8 --scope scratch/scope.json --target-language en --out scratch/translation-qa
-~~~
+For an eight-page text-only example use `{"version":1,"rules":[{"id":"translation","pages":"1-8","properties":["text"]}]}`
+in `scratch/scope.json`. Substitute actual authorized physical pages and properties. Add `media-data` only
+on slides owning changed charts or workbooks. Check specific fields and all other boxes against the plan.
+For Chinese to English run both checks below. For English to Chinese use `zh` in both.
 
-Use the actual translated physical pages and property allowlist. For plain slide text on pages 1–8,
-`{"version":1,"rules":[{"id":"translation","pages":"1-8","properties":["text"]}]}` illustrates the
-scope. Review any native chart/workbook changes against their specifically authorized fields and
-dependent parts. `verify-pptx` writes chart findings to `native-charts.json`. A broken data
-relationship, invalid cache point count or mismatched source cell fails verification. A presentation
-without native charts records a skipped check. Remote sources are never fetched for comparison.
-Include `media-data` only on slides that own the edited chart or workbook. Choose
-`zh` for an English-to-Chinese target. For an independent read-only check,
-`python scripts/audit_pptx_structure.py compare source.pptx target.pptx --allow-slides 1-8 --map-slides id --translation-check --target-language en --strict-translation`
-checks slide and box completeness, question titles and language residue. Box matches use shape ID,
-then a unique placeholder, then conservative geometry. Review page- and box-specific exceptions
-for legitimate image-overlay reconstruction or retained names. `compare --help` describes the JSON
-schema for `--translation-exceptions`. A chart label uses a key such as `chart:2/series.0.name`.
-`allow_chart_terms` accepts a reviewed entry with its target page, exact key and full unchanged
-text. Resolve broad, ambiguous and unused rules. A strict check on the supported structures still
-needs a visual reading.
+```sh
+python scripts/forge.py verify-pptx translated.pptx --source source.pptx --allow-slides 1-8 --scope scratch/scope.json --target-language en --out scratch/qa
+python scripts/audit_pptx_structure.py compare source.pptx translated.pptx --allow-slides 1-8 --map-slides id --translation-check --target-language en --strict-translation
+```
 
-For a comparison without translation, `python scripts/forge.py verify-pptx target.pptx --source source.pptx --out scratch/compare`
-leaves both inputs intact. Differences outside the given scope produce a nonzero exit and a report
-that identifies them. To render
-independently, use `python scripts/render_pptx.py source.pptx scratch/source --engine auto --include-hidden`
-and render the target with the **same** PowerPoint, WPS or LibreOffice engine. The Windows bridge is
-`scripts/render_pptx.ps1`. Compare the visible sequence and the physically addressed hidden pages,
-including backups at a different index. Use `--backup-map N:M` on the verification command when
-specific original-to-backup pairs are part of the contract. The native package must retain its hidden flags.
+Require strict ID mapping. Automatic order fallback fails strict review. Inspect matches by shape ID,
+unique placeholder or conservative geometry. Resolve missing or extra boxes, changed title intent and language residue.
+For justified exceptions pass `--translation-exceptions FILE` to both commands. See
+`python scripts/audit_pptx_structure.py compare --help` for exact page and box rules. Reject broad,
+ambiguous or unused rules. `allow_chart_terms` needs the target page, exact key such as `chart:2/series.0.name`
+and full unchanged term. Read the result even on success. Other languages require separate language review.
 
-For HTML, run `python scripts/forge.py verify-html project/index.html --out scratch/html-qa` and
-exercise the delivered pages in a browser. For PDF or mixed inputs, render the actual delivered files
-to consistently sized page images. Use `python scripts/make_contact_sheet.py --row source=scratch/source --row target=scratch/target --output scratch/sheet.png`
-for aligned review. With known mappings, `audit_rendered_pages.py` can compare explicit
-`--page-map N:M` pairs, or enforce `--allow-slides` for aligned page sets. For mixed renderers or
-formats, inspect metric and font differences visually rather than treating every changed pixel as an edit.
+## Read-only comparison
 
-Read every page and inspect changed, dense or suspicious pages full-size. Check missing/extra boxes,
-titles, residue, tone, line wraps, orphan glyphs, overlap, chart legends, small source notes, theme fills,
-numbers, logos and repeated elements. Check colour-only distinctions in grayscale. For spelling
-squiggles, disable live proofing during export or mark the relevant runs no-proof when authorized,
-then rerender. Recheck the written file after any correction. Report remaining limitations, including
-missing renderer evidence if only `--structural-only` could run. For modified files, confirm that
-the delivered hash matches the last audited file.
+Identify both versions by content and SHA-256. Leave inputs untouched. Keep fixes for a separate scoped edit.
+For an ordinary version comparison run `python scripts/forge.py verify-pptx target.pptx --source source.pptx --out scratch/compare`.
+Without `--target-language`, its PASS covers only the checks that ran and leaves translation checks `not-run`.
+For a read-only translation review, also run the strict ID-mapped check from
+[Verify the saved translation](#verify-the-saved-translation) for the actual target language (`en` or `zh`)
+and reviewed exceptions while keeping both inputs untouched, rendered on the same engine, and hash-verified.
+Review manifests, structural and property differences and rendered evidence. A nonzero exit may signal
+real differences or a tool failure. Map by ID and corroborate shifted pages with titles, content and renders.
+Distinguish physical order, visible sequence, displayed numbers and hidden flags. Use `--backup-map N:M`
+for each original and hidden backup. Check native dependencies and pixel equality. Recheck both input hashes.
+Report differences by physical page and object, distinguishing package changes from visual changes.
+
+## Inspect all formats
+
+When separate renders are needed run `python scripts/render_pptx.py source.pptx scratch/source --engine auto --include-hidden`.
+Use the same actual PowerPoint, WPS or LibreOffice engine for both files. Windows uses `scripts/render_pptx.ps1`.
+For HTML run `python scripts/forge.py verify-html index.html --out scratch/html-qa` and test the delivered browser deck.
+For PDF or mixed formats render the actual files at consistent dimensions. Map corresponding pages before comparison.
+`python scripts/make_contact_sheet.py --row source=scratch/source --row target=scratch/target --output scratch/sheet.png`
+aligns page images. Use `audit_rendered_pages.py` with `--allow-slides` for aligned pages or `--page-map N:M`
+for explicit pairs only. Cover all remaining pages separately. Investigate renderer or font differences visually.
+
+Read every page, hidden included. Inspect dense, changed or suspect pages full-size, all pages after shared or engine changes.
+Check wraps, orphans, overlap, fills, numbers, notes, icons, logos and legends. Test color distinctions in grayscale.
+Scan the entire deck for recurring defects and report all affected pages. Fix only within an authorized edit.
+For proofing squiggles, disable live proofing during export or mark runs no-proof when authorized. Rerender after fixes.
+Disclose missing visual verification with `--structural-only`. Repeat checks after every final write and verify
+that the delivered SHA-256 matches the last audited file.

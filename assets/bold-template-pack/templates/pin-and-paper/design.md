@@ -312,7 +312,7 @@ This policy has higher priority than any source-template responsive behavior des
 
 This policy applies even if the source template was originally implemented with viewport-fluid CSS such as `100vw`, `100vh`, `vw`, `vh`, or `clamp()`. Treat those values as design proportions to translate into 1920×1080 stage coordinates, not as live responsive rules in the generated deck.
 
-Author against the skill's fixed-stage model: the full [fixed-stage CSS](../../../html/viewport-base.css) inline, .slide/.active slides scaled as one unit (transform: scale(), origin 0 0) per the [HTML skeleton](../../../html/html-template.md). Do not reference deck-stage.js (not bundled). Translate any data-anim/data-delay/.is-active entrance vocabulary from the source design into the deck's .reveal + .slide.visible convention. Render each slide at 1920×1080 and verify rendered screenshots for both text overflow and panel overlap.
+Follow the [HTML guide’s export contract](../../../../tracks/html-build.md). The [fixed-stage CSS](../../../html/viewport-base.css) and [HTML skeleton](../../../html/html-template.md) are optional starting points. Do not reference deck-stage.js (not bundled). Translate any data-anim/data-delay/.is-active entrance vocabulary from the source design into the deck's .reveal + .slide.visible convention. Render each slide at 1920×1080 and verify rendered screenshots for both text overflow and panel overlap.
 
 Page numbers or footers that must appear in the exported PDF must be slide-internal elements (for example, .foot or .pageno inside a slide); never use the reserved deck-chrome classes (.progress-bar, .slide-counter) — export_pdf.py strips them.
 
@@ -636,7 +636,7 @@ Long Cang and LXGW WenKai are visually adjacent — both carry handwritten kaish
 
 ## Known Gaps
 
-- Canvas scaling comes from the skill's fixed-stage model (viewport-base.css transform), not an external web component.
+- Canvas scaling comes from the optional starter (viewport-base.css with html-template.md) or your own fixed-stage scaler, not an external web component.
 - The pin illustrations are embedded as inline SVG symbol definitions at the top of the document. New slides that need pin illustrations must reference them via `<use href="#pin">` or `<use href="#pin-open">` — and the symbol definitions must be present in the document.
 - The fractal-noise grain overlay uses a data-URI SVG with `feTurbulence`. Some browsers (especially older Safari versions) may render the noise inconsistently or skip it during PDF export.
 - The Caveat font carries hand-script ligatures and may render inconsistently between operating systems. Default fallback is `cursive` which varies wildly across systems.

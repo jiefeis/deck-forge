@@ -289,7 +289,7 @@ This policy has higher priority than any source-template responsive behavior des
 
 This policy applies even if the source template was originally implemented with viewport-fluid CSS such as `100vw`, `100vh`, `vw`, `vh`, or `clamp()`. Treat those values as design proportions to translate into 1920×1080 stage coordinates, not as live responsive rules in the generated deck.
 
-Author against the skill's fixed-stage model: the full [fixed-stage CSS](../../../html/viewport-base.css) inline, .slide/.active slides scaled as one unit (transform: scale(), origin 0 0) per the [HTML skeleton](../../../html/html-template.md). Do not reference deck-stage.js (not bundled). Translate any data-anim/data-delay/.is-active entrance vocabulary from the source design into the deck's .reveal + .slide.visible convention. Render each slide at 1920×1080 and verify rendered screenshots for both text overflow and panel overlap.
+Follow the [HTML guide’s export contract](../../../../tracks/html-build.md). The [fixed-stage CSS](../../../html/viewport-base.css) and [HTML skeleton](../../../html/html-template.md) are optional starting points. Do not reference deck-stage.js (not bundled). Translate any data-anim/data-delay/.is-active entrance vocabulary from the source design into the deck's .reveal + .slide.visible convention. Render each slide at 1920×1080 and verify rendered screenshots for both text overflow and panel overlap.
 
 Page numbers or footers that must appear in the exported PDF must be slide-internal elements (for example, .foot or .pageno inside a slide); never use the reserved deck-chrome classes (.progress-bar, .slide-counter) — export_pdf.py strips them. This system's `{components.pagenum}` is already a per-slide element; keep it that way.
 
@@ -425,7 +425,7 @@ Line-height: tight on display (0.84–0.94), generous on body (1.4–1.5), tight
 ## Layout
 
 ### Canvas System
-Every slide is exactly 1920×1080px; the skill's fixed-stage scaler (viewport-base.css) handles centering and scaling. (The source template targeted `100vw × 100vh` — source history only.) The deck is wrapped in a `.deck` grid with a centered `.stage` filling the viewport. Each `.slide` is absolutely positioned inset 0 with opacity 0; only the `.active` slide has opacity 1. Transitions are 280ms ease opacity fades. Navigation is JS-driven via arrow keys, space, PageUp/Down, Home/End, and touch swipe.
+Every slide is exactly 1920×1080px; the optional starter (viewport-base.css with html-template.md) or your own scaler handles centering and scaling. (The source template targeted `100vw × 100vh` — source history only.) The deck is wrapped in a `.deck` grid with a centered `.stage` filling the viewport. Each `.slide` is absolutely positioned inset 0 with opacity 0; only the `.active` slide has opacity 1. Transitions are 280ms ease opacity fades. Navigation is JS-driven via arrow keys, space, PageUp/Down, Home/End, and touch swipe.
 
 ### Frame Inset Pattern
 Most content slides follow a frame-inset pattern: a `.frame` div sits inset from the slide edges by `{spacing.frame-inset}` (69px) on top/left/right and `{spacing.frame-inset-bottom}` (76px) at bottom (to clear the page number). Author those px values; the source's `clamp(36px, 3.6vw, 72px)` / `clamp(72px, 7vh, 110px)` is source history. Inside the frame, a topbar pattern (title + meta-label + 1.5px ink rule) sits above a body region.

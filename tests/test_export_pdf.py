@@ -18,6 +18,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from test_audit_html_slides import ORIGINAL_HTML
+
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "export_pdf.py"
@@ -91,6 +93,47 @@ class ExportPdfTests(unittest.TestCase):
         self.assertIn(b"/FlateDecode", data)
         pages = len(re.findall(rb"/Type\s*/Page\b", data))
         self.assertEqual(pages, 2)
+
+    def test_original_grid_compact_pdf_matches_kept_pages(self) -> None:
+        import pikepdf
+        from PIL import Image
+
+        html, pdf, pngs = self.temp / "grid.html", self.temp / "grid.pdf", self.temp / "pngs"
+        html.write_text(ORIGINAL_HTML, encoding="utf-8")
+        result = self.run_export(html, pdf, "--keep-pngs", str(pngs))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        with pikepdf.Pdf.open(pdf) as document:
+            self.assertEqual(len(document.pages), 2)
+            for number, color in enumerate([(0, 0, 128), (0, 128, 128)], 1):
+                page = document.pages[number - 1]
+                self.assertEqual(tuple(page.mediabox), (0, 0, 1440, 810))
+                image, = page.Resources.XObject.values()
+                bitmap = pikepdf.PdfImage(image)
+                self.assertEqual(bitmap.filters, ["/FlateDecode"])
+                with Image.open(pngs / f"slide-{number:03d}.png") as png:
+                    rgb = png.convert("RGB")
+                self.assertEqual(rgb.size, (1920, 1080))
+                self.assertEqual(rgb.getpixel((1800, 540)), color)
+                with bitmap.as_pil_image() as embedded:
+                    self.assertEqual(embedded.convert("RGB"), rgb)
+
+    def test_export_hides_marked_and_reserved_chrome_only(self) -> None:
+        from PIL import Image
+
+        html, pdf, pngs = self.temp / "chrome.html", self.temp / "chrome.pdf", self.temp / "pngs"
+        html.write_text("""<!doctype html><style>
+            .slide,nav{position:fixed;inset:0}
+            .project-progress{height:100%;background:teal}
+            nav{background:magenta;width:50%}
+            .progress{left:50%}
+            </style><article class="slide active"><div class="project-progress">Results</div></article>
+            <nav data-export-hide>Previous</nav><nav class="progress">Next</nav>""", encoding="utf-8")
+        result = self.run_export(html, pdf, "--keep-pngs", str(pngs))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        with Image.open(pngs / "slide-001.png") as png:
+            rgb = png.convert("RGB")
+            for x in (480, 1440):
+                self.assertEqual(rgb.getpixel((x, 540)), (0, 128, 128))
 
     def test_zero_slide_input_fails(self) -> None:
         html = self.temp / "empty.html"

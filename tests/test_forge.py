@@ -21,6 +21,8 @@ from pptx.enum.text import MSO_AUTO_SIZE
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches
 
+from test_audit_html_slides import ORIGINAL_HTML
+
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -285,6 +287,15 @@ class VerifyTests(unittest.TestCase):
                 checks = {c["check"]: c["status"] for c in json.loads(result.stdout)["checks"]}
                 self.assertEqual(checks["manifest"], "FAIL")
                 self.assertFalse(json.loads((self.root / name / "manifest.json").read_bytes())["integrity_ok"])
+
+    def test_verify_original_html_grid(self):
+        html = self.root / "grid.html"
+        html.write_text(ORIGINAL_HTML, encoding="utf-8")
+        result = self.invoke("verify-html", html, "--expect-slides", "2", "--out", "qa")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["status"], "PASS")
+        pages = sorted((self.root / "qa/target").glob("slide-*.png"))
+        self.assertEqual([p.name for p in pages], ["slide-001.png", "slide-002.png"])
 
     def test_html_protected_markup_even_when_pixels_match(self):
         src, dest = self.root / "original.html", self.root / "edited.html"

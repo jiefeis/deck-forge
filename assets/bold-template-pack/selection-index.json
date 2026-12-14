@@ -4,11 +4,11 @@
   "source_repo": "zarazhangrui/beautiful-html-templates",
   "template_count": 34,
   "usage": {
-    "selection": "Read this compact index first to shortlist bold templates from metadata. Avoid shortlisting two templates from the same aesthetic quadrant.",
-    "paths": "Each template lives at templates/<slug>/ inside this pack: preview.md (title-slide preview) and design.md (full design system). Derive paths from slug.",
-    "previews": "For title-slide previews, read only templates/<slug>/preview.md for the shortlisted bold candidates.",
-    "final_generation": "After the user chooses a bold template, read exactly that templates/<slug>/design.md before generating the full deck.",
-    "never": "Read only the selected design.md. Use the bundled HTML skeleton and its fixed-stage CSS in ../html/ for the implementation."
+    "selection": "Use this pack only when the user wants a template or design exploration. For a named template, go directly to its design.md. Otherwise shortlist by metadata with scripts/list_templates.py.",
+    "paths": "Each template lives in templates/<slug>/ inside this pack. Use preview.md for a title-slide preview and design.md for the full design system.",
+    "previews": "When comparing options, read only the shortlisted templates/<slug>/preview.md files.",
+    "final_generation": "When using a template, read the selected templates/<slug>/design.md.",
+    "never": "Never assume a template is required. The bundled HTML skeleton and fixed-stage CSS are optional. Follow the HTML guide's export contract in ../../tracks/html-build.md."
   },
   "deck_forge_policy": {
     "layout_model": "fixed-stage",

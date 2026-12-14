@@ -302,7 +302,7 @@ This policy has higher priority than any source-template responsive behavior des
 
 This policy applies even if the source template was originally implemented with viewport-fluid CSS such as `100vw`, `100vh`, `vw`, `vh`, or `clamp()`. Treat those values as design proportions to translate into 1920×1080 stage coordinates, not as live responsive rules in the generated deck.
 
-Author against the skill's fixed-stage model: the full [fixed-stage CSS](../../../html/viewport-base.css) inline, .slide/.active slides scaled as one unit (transform: scale(), origin 0 0) per the [HTML skeleton](../../../html/html-template.md). Do not reference deck-stage.js (not bundled). Translate any data-anim/data-delay/.is-active entrance vocabulary from the source design into the deck's .reveal + .slide.visible convention. Render each slide at 1920×1080 and verify rendered screenshots for both text overflow and panel overlap.
+Follow the [HTML guide’s export contract](../../../../tracks/html-build.md). The [fixed-stage CSS](../../../html/viewport-base.css) and [HTML skeleton](../../../html/html-template.md) are optional starting points. Do not reference deck-stage.js (not bundled). Translate any data-anim/data-delay/.is-active entrance vocabulary from the source design into the deck's .reveal + .slide.visible convention. Render each slide at 1920×1080 and verify rendered screenshots for both text overflow and panel overlap.
 
 Page numbers or footers that must appear in the exported PDF must be slide-internal elements (for example, .foot or .pageno inside a slide); never use the reserved deck-chrome classes (.progress-bar, .slide-counter) — export_pdf.py strips them.
 
@@ -415,7 +415,7 @@ JetBrains Mono label tracking is always positive and varies by use: 0.10em for d
 ## Layout
 
 ### Canvas System
-Every slide is exactly 1920×1080px. The skill's fixed-stage scaler (viewport-base.css) handles centering and scaling.
+Every slide is exactly 1920×1080px. The optional starter (viewport-base.css with html-template.md) or your own scaler handles centering and scaling.
 
 ### Gutter System
 - **Chrome gutter** (64px left/right): Used by footer chrome and most content edges.

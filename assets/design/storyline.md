@@ -1,24 +1,20 @@
 # Consulting storyline construction
 
-Read this before outlining any deck that must argue a case — BD/credentials,
-recommendation, diagnostic, progress update. Two jobs: build the outline
-before any page is authored, and harvest argument structure from existing
-consulting decks instead of copying their pages. It ends at a confirmed
-title chain (the two page tests below also re-run during authoring);
-Use the [layout catalog](../html/layouts.md) to compose the confirmed pages.
-Purely informational decks (teaching walkthroughs, portfolios) skip the
-archetype machinery; action titles and the so-what test still apply to any
-page that makes a claim.
+Optional reference for a difficult argument or a requested outline. Use the
+parts that help with a pitch, recommendation, diagnosis or progress update.
+On a clear brief, start with real content and refine the argument as you
+design. The structures, page counts and sequences below are examples.
+Keep each claim traceable to its evidence and respect agreed wording and order.
 
 ## Contents
 
-- The storyline gate
+- An optional title chain
 - The pyramid
 - Open with SCQA
 - From material to title chain
 - Action titles
 - The title–exhibit contract
-- Two tests every page must pass
+- Two questions for an argument
 - MECE on the key line
 - Deck archetypes
 - Presented live vs read alone
@@ -27,13 +23,12 @@ page that makes a claim.
 - What goes to appendix
 - Anti-patterns
 
-## The storyline gate
+## An optional title chain
 
-Write the storyline before any page. First say the story: governing thought
-plus key line as one spoken paragraph, under a minute — a story that cannot
-be said cannot be chained. Then cut the paragraph into a **title chain**:
-every page as one numbered action title plus a one-line evidence note (a
-ghost deck: titles, no content). Before showing it to the user, verify:
+Try saying the main point and its reasons in under a minute. To test the
+logic, sketch a **title chain** with one numbered claim and a short evidence
+note per argument page. This can also help diagnose a draft. Check whether
+the chain works for the intended reader.
 
 1. The titles alone, read in order, form the complete argument.
 2. Every title is a conclusion with a stance, not a topic.
@@ -43,20 +38,19 @@ ghost deck: titles, no content). Before showing it to the user, verify:
    deliberately and marked in the chain with its reason.
 5. Every section boundary has its bridge sentence written.
 6. Every evidence note names real material or a marked gap.
-7. Section page budgets are declared; a section needing twice the others'
-   pages is two key-line points, or half of it is appendix.
+7. If one section needs twice the space of others, consider splitting the
+   point or moving supporting detail to the appendix.
 
-Confirm the chain with the user before authoring any page: numbered titles
-plus evidence notes. A topic list is not a chain; approving one confirms
-nothing. After confirmation, structural changes go back to the user.
+Keep this check internal unless the user requests an outline or a key
+conclusion needs their decision. Honor any requested review point and
+confirm changes to an approved structure with the user.
 
 ## The pyramid
 
 The method is Barbara Minto's pyramid (*The Pyramid Principle*; SCQA, MECE,
 and the key line are hers, "governing thought" is the trade's word for her
-main point). A "McKinsey-style" or "BCG-style" storytelling request means
-this file — do not invent a separate house framework; none is published.
-Working form:
+main point). This is one way to structure a consulting argument. Avoid
+attributing an invented house framework to a specific firm.
 
 - **Governing thought** — the one sentence the reader must retain.
 - **Key line** — the 2–4 reasons that make it true; these become sections.
@@ -69,9 +63,8 @@ line. Build bottom-up when the material must reveal the answer
 way, test top-down: each level answers exactly the question the level above
 provokes.
 
-A deck under ~20 pages holds exactly two levels below the governing thought:
-key line → pages. A third level is structure the reader will never track —
-regroup instead.
+For a deck under about 20 pages, try two levels below the main point
+(reasons → pages). Regroup if readers lose track of a deeper structure.
 
 ## Open with SCQA
 
@@ -85,8 +78,7 @@ Structure the opening as Situation → Complication → Question → Answer:
 - **Question** — the question the complication forces. Often left implicit.
 - **Answer** — the governing thought.
 
-At outline time SCQA is the sketch's four header lines, filled before the
-tree below them ("From material to title chain").
+In the sketch below, SCQA occupies the four header lines.
 
 The Answer lands within the first two pages — a full executive summary, or
 one destination line on the cover (a BD cover subtitled 「关于下一步共建 Z
@@ -96,9 +88,8 @@ org, the recommendation kills their project — gets findings → implication �
 answer, but the opening still names the decision the deck ends at.
 Withholding is a deliberate choice, marked in the chain, never a default.
 
-An executive summary is the SCQA plus the key line on one page. Write it
-first, from the confirmed chain, and map it mechanically: one line per
-key-line point, in section order, each compressing that section's titles.
+An executive summary can combine the SCQA and key line on one page. Try
+one line per key-line point, in section order, compressing that section's titles.
 Nothing in the summary that no section proves; no section the summary never
 promised. For the most senior readers the summary IS the deck.
 
@@ -115,15 +106,12 @@ What the reader already knows is handled, not re-proven:
 
 ## From material to title chain
 
-The gate's "cut the paragraph into a title chain", as a build order: three
-products. 1–2 are working paper, shown on request; the user confirms 3.
-When the material is existing decks, draft the header and points before
-opening any source, then fill support rows from the harvest inventory
-("Harvest arguments, not pages").
+Three optional ways to work through a chain follow. Use any of them in
+your own notes. For existing decks, the inventory in the harvesting section
+can help connect the argument to its sources.
 
 **1 — Pyramid sketch.** One indented list, no prose: SCQA as the header,
-key line as the tree. Saying A plus the points aloud is the gate's
-spoken-story test.
+key line as the tree. Try saying A and the points aloud.
 
 ```
 S   ｜渠道X是三年来的增长主力               ← 读者已接受，只提醒
@@ -142,8 +130,7 @@ it from the sources; an invented pitch is a fabricated conclusion
 ([source and scope](../../SKILL.md)). S and C may wait for
 harvest: mark 「待收」 and continue.
 
-Tag every support row, and name its source or mark the gap (this feeds gate
-check 6):
+Name each source or mark the gap. These tags can help distinguish kinds of support.
 
 - `[证据]` — believing it requires seeing something: a chart, a table, a
   before/after. One page each; the row's message becomes that page's title.
@@ -168,8 +155,8 @@ check 6):
 
 Write the sum as one line, derived from the sketch above —
 `1封面+1摘要(read alone)+(1+2+2)证据+1收尾 = 8页；<15页，无节标记` — and
-run gate check 7 on it. Five or more `[证据]` rows under one point is two
-points: recut ("MECE on the key line"). Objection beats ("Deck archetypes")
+check the section balance. Five or more `[证据]` rows under one point may
+suggest a split ("MECE on the key line"). Objection beats ("Deck archetypes")
 enter as `[证据]` rows under the point each retires, or as appendix pages —
 counted where placed, never extra.
 
@@ -177,20 +164,19 @@ A user-fixed length runs the table backwards: subtract the fixed rows —
 cover, summary, closing, markers if the deck takes them — then split the
 rest across points by **resistance, not material volume**. The point the
 reader will fight gets the pages; an undisputed point gets one page however
-thick its folder — the folder goes to appendix. A skew past gate check 7's
-ratio means the contested point is really two points: recut, never waive
-the check.
+thick its folder — the folder goes to appendix. A large imbalance may mean
+the contested point contains two distinct arguments.
 
 **3 — Title chain.** Rewrite the sketch as the chain: a `[证据]` row is a
 page, its evidence note the row's message, already written; a `[陈述]` row
 is a line in its host page's note. Reorder within each point until each
 page raises the next one's question (Anti-patterns → shuffle test). Add
-cover, summary, markers, bridges, and closing per the arithmetic. This is
-the gate's product: its seven checks and user confirmation run now.
+cover, summary, markers, bridges and closing as needed. The seven checks
+above can help spot gaps.
 
 ## Action titles
 
-Every page title states the page's conclusion, not its subject.
+An action title states the page's conclusion.
 
 - Topic title: 案例一｜「韧性生长」组织能力研讨工作坊 — names the object,
   argues nothing.
@@ -202,9 +188,8 @@ line at the template's title size. Then run the horizontal-logic test: paste
 all titles into one list and read it as prose. It must read as the full
 argument; wherever it jumps, a bridge or a page is missing.
 
-For CJK client-facing wording (softening, vocabulary, punctuation), apply
-[copy examples](copy-examples.md) on top: it governs the sentence, this file
-governs what the sentence must claim.
+For help with client-facing Chinese wording, see the optional
+[copy examples](copy-examples.md) on tone, vocabulary and punctuation.
 
 ## The title–exhibit contract
 
@@ -222,9 +207,9 @@ picks the chart, never the reverse).
   highlight only reads against a quiet chart.
 - In the title chain, an evidence note names the exhibit's message
   (「毛利率两年掉4pt，全在渠道X」), not its data source (「财务数据」).
-  Composition selection stays in [layout catalog](../html/layouts.md).
+  The [layout catalog](../html/layouts.md) offers possible compositions.
 
-## Two tests every page must pass
+## Two questions for an argument
 
 - **"So what?"** — if this page vanished, what would the argument lose? No
   answer → merge or cut. Two pages whose loss is the same loss are one page.
@@ -233,8 +218,7 @@ picks the chart, never the reverse).
   this page's own evidence, not by adjacency. No evidence at hand → weaken
   the claim or fetch it; never fabricate ([source and scope](../../SKILL.md)).
 
-Run both on the chain before confirmation, and again per page while
-authoring.
+Use these questions on an outline, a draft page or a finished argument.
 
 ## MECE on the key line
 
@@ -288,9 +272,8 @@ Credentials / BD, expanded:
   Rewrite until the sentence's subject is the reader's situation.
 - Close the case section with a real synthesis — one visible mapping from
   every case to the proposal element it supports — then write the bridge:
-  "the cases established X, therefore the next step is Y". Test Y before
-  authoring the page: write Y beside the proposal section's titles as
-  already written in the chain (rewrite neither side to force a match) —
+  "the cases established X, therefore the next step is Y". Test Y against
+  the proposal section's actual titles (rewrite neither side to force a match) —
   a different object, direction, or deliverable means the bridge is fake,
   and a visible mapping does not save it. First re-pick or re-order the
   cases. If Y still fails, do not build the bridge: drop the synthesis
@@ -325,42 +308,35 @@ P1  封面，副标题即答案：「关于下一步共建 Z 试点的建议」 
 
 ## Presented live vs read alone
 
-Intake settles words-per-page density (speaker-led vs reading-first); the
-delivery mode also changes the storyline. Presented live, the presenter
-carries the bridges and pages are exhibits: one beat per page, 10–12
-content pages per 30-minute meeting, and know which page is on screen when
-the decisive discussion happens. Read alone, the deck argues with nobody in
-the room: bridges go on the page, titles carry the full claim, the
-executive summary does the meeting's job. The BD default is both — a BD
-deck WILL be forwarded past the room: build the read-alone version, present
-a subset. Never the reverse; a presented deck padded afterwards reads as
-notes, not argument.
+Delivery mode affects both wording density and the storyline. In a live talk,
+the presenter can supply the bridges. Try one beat per page and 10–12 content
+pages per 30-minute meeting. Know which page will be on screen for the key
+discussion. For readers without a presenter, put the bridges on the page,
+state the claim in the title and give the executive summary enough context
+to stand alone. If a proposal will also be forwarded, consider presenting
+a subset of the reading version.
 
 ## Harvest arguments, not pages
 
-When the material is existing consulting decks — delivered projects, past
-reports, credentials — never let their page order become the new deck's
-order. Extract, then re-pyramid:
+When using past decks as material for a new argument, try grouping evidence
+by the reader's question. Preserve any required sequence or wording.
 
-1. **Set the reader's question before opening the sources.** What must THIS
-   reader decide? Draft the governing thought and a candidate key line
-   first — otherwise the sources' frames colonize the new deck while you
-   read them.
-2. **Inventory each source deck in one pass.** One table row per unit:
-   source page → type (claim / evidence / reusable exhibit) → its point in
-   one line → already accepted by this reader? → target section → rewrite
-   needed. Accepted conclusions are Situation currency ("Open with SCQA");
-   everything else re-earns its place.
+1. **Identify the reader's question.** What must this reader decide? Test
+   candidate answers against the sources as you read.
+2. **Inventory useful material if needed.** For each source page, note the
+   type (claim / evidence / reusable exhibit), its point, whether the reader
+   accepts it, the target section and any rewrite needed.
+   Accepted conclusions can supply the Situation in SCQA. Check the
+   relevance of everything else.
 3. **Place units under the candidate key line.** One source deck may
    scatter across several sections; most harvested material stays unused.
    Unused material is the sign the new deck has its own argument.
 4. **Revise the key line against the material.** A point with no support
    becomes a user question or an explicit placeholder ([source and scope](../../SKILL.md)) — or the key line changes. Never keep a
    point because a source argued it.
-5. **Rewrite every title; re-date every number.** A reused exhibit never
-   keeps its old title — the old title argued the old deck's case. Stale
-   figures get refreshed or cut: recycled numbers are how a client spots a
-   recycled deck.
+5. **Check titles and dates.** Make sure each reused exhibit supports its
+   title. Preserve the original period and source of each figure. Use updated
+   values only when supported by the evidence and authorized scope.
 
 Two heuristics: exhibits travel, prose doesn't — reuse charts, frameworks,
 and data cuts, never argued paragraphs. Harvest the client's own vocabulary
@@ -371,7 +347,7 @@ into the new titles ([copy examples](copy-examples.md) → 用客户自己的词
 Entering a new section, the reader must already know what the last one
 established and what question is still open.
 
-- At storyline time, write one bridge sentence per boundary: 「上一段证明了
+- Try a bridge sentence at a section boundary, such as 「上一段证明了
   X，所以现在的问题是 Y」. If it cannot be written, the sections are
   misordered or a page is missing — or the 「所以」 does not exist: hand
   off without it（「上面是已一起做过的；下面是建议接着做的」）, never write

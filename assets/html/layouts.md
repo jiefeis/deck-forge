@@ -1,8 +1,8 @@
 # Layout selection guide
 
-Select a composition from the information the page must communicate. These are
-patterns, not mandatory templates; combine them only when the reading order
-stays obvious.
+Optional reference when a composition is hard to choose or the user asks for
+layout ideas. Adapt these patterns to the real content, the requested look
+and the brand. Keep the reading order clear.
 
 ## Contents
 
@@ -10,6 +10,7 @@ stays obvious.
 - Evidence pages
 - Relationship pages
 - Selection rules
+- Fill check
 
 ## Narrative pages
 
@@ -48,31 +49,30 @@ stays obvious.
 
 ## Selection rules
 
-1. Start with the page's reasoning shape: claim, comparison, sequence, hierarchy,
-   system, quantity, or inspection.
-2. Count real content before selecting slots. Never invent an item to fill the
+These are prompts to use as needed. The evidence still governs what a page can claim.
+
+1. What should the reader see at a glance? Consider the claim, comparison,
+   sequence, hierarchy, system, quantity or object to inspect.
+2. Count real content when fitting slots. Never invent an item to fill the
    final card or column.
 3. Preserve comparability. If two sides use different measures, use separate
    evidence blocks instead of a false comparison.
 4. Prefer a direct chart or table when the numbers matter. Decorative diagrams
    should not replace data.
-5. Give dense pages more space, not smaller type. Split only when the audience
-   benefits from a second decision or explanatory beat.
+5. If a page feels crowded, try giving the evidence more room. A separate
+   page may help when there is a second decision or explanation.
 6. Use full-bleed imagery for an appropriate cover/section context, or a subject
    the audience needs to inspect. On analytical pages give charts and diagrams
    the space they need. Context imagery establishes setting; it is not evidence
    of results. See [visual evidence](../design/visual-evidence.md) for sourcing and production.
 7. Vary the deck rhythm while keeping typography and navigation stable.
 
-For a relationship page, continue with
-[diagram recipes](../design/consulting-diagrams.md): identify
-what each connection or grouping means before choosing positions and shapes.
-It includes construction recipes for drivers, value chains, swimlanes, matrices,
-systems and feedback; a tidy layout alone does not prove the relationships.
+Check every connection and grouping against the source. The optional
+[diagram recipes](../design/consulting-diagrams.md) cover drivers, value chains,
+swimlanes, matrices, systems and feedback.
 
 ## Fill check
 
-At 1920×1080, inspect the lower third of each page. Large unused space is valid
-only when it supports emphasis. If it looks accidental, rebalance the existing
-regions, enlarge the primary evidence, or choose a layout that matches the
-available content. Do not add filler copy or decoration simply to occupy space.
+At 1920×1080, check whether space in the lower third helps the reader focus.
+An empty-space warning calls for visual review. If the gap looks accidental,
+rebalance the regions or enlarge the primary evidence. Avoid filler.

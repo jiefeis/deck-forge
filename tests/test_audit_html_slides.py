@@ -34,6 +34,20 @@ CLEAN = deck(
     '<p style="position:absolute;left:80px;top:900px">footer</p></section>')
 
 
+# Shared by the audit, PDF, native companion and forge CLI tests. Only .active
+# exposes a page. Distinct right columns make repeated or missing captures visible.
+ORIGINAL_HTML = """<!doctype html><meta charset="utf-8"><style>
+body{margin:0}
+.slide{position:absolute;inset:0;width:1920px;height:1080px;display:none;background:white}
+.slide.active{display:grid;grid-template-columns:2fr 1fr;align-items:center}
+h1{font:clamp(32px,4vw,90px) Arial;margin:0 0 0 96px}
+p{font:42px Arial;color:white;background:navy}
+article+article p{background:teal}
+</style>
+<article class="slide active"><h1>Alpha</h1><p>One</p></article>
+<article class="slide"><h1>Beta</h1><p>Two</p></article>"""
+
+
 class AuditHtmlSlidesTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory(prefix="deckforge-audit-html-")
@@ -61,6 +75,14 @@ class AuditHtmlSlidesTests(unittest.TestCase):
         result = self.run_audit(CLEAN)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("OK", result.stdout)
+
+    def test_original_grid_needs_no_stage_or_controller(self) -> None:
+        result = self.run_audit(ORIGINAL_HTML, "--json")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["status"], "OK")
+        self.assertEqual(report["slides"], 2)
+        self.assertEqual(report["failures"], [])
 
     def test_script_and_data_errors_are_audit_failures(self) -> None:
         for script, expected in [("fetch('missing.json')", "missing.json"),
