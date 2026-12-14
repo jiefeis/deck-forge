@@ -4,9 +4,9 @@
 
 [![CI](https://github.com/jiefeis/deck-forge/actions/workflows/ci.yml/badge.svg)](https://github.com/jiefeis/deck-forge/actions/workflows/ci.yml)
 
-**让编码代理做出能交付的演示：故事线讲得通、画面看得懂、文件经得起逐页核对。**
+**帮助 Claude Code、Codex 等编码代理制作演示，核对事实，并逐页检查交付文件。**
 
-给 Claude Code、Codex 这类代理装上这个技能之后，它会按任务选路径：论证型 deck 先从材料里立起标题链、确认后再做页；文字重的页面先识别关系再组织画面；需要打磨文案时按受众调整措辞。改已有 PPTX 时保留原生结构并核对授权范围；交付前逐页渲染、审计和查看。
+Deck Forge v1.1.0 默认从真实内容出发。需求明确时，代理直接为新稿做原创设计，沿用你指定的品牌、风格或模板。需要先审大纲或比较多个方案时，按你的要求提供。改已有 PPTX 时，代理保留原生结构，只改授权范围内的内容。
 
 ## 目录
 
@@ -24,12 +24,12 @@
 
 | 会翻车的地方 | Deck Forge 怎么做 | 规则在哪 |
 | --- | --- | --- |
-| **编故事**：为了填满模板，凑出数字、客户、结论 | 交付必需事实缺失时先向用户确认，受影响内容保持草稿；已批准留待填写的内容明确占位，页数跟着证据走。论证型 deck 先建标题链（金字塔 / SCQA），用户确认后才做页 | [`tracks/html-build.md`](../tracks/html-build.md) |
-| **文字堆叠**：一段说明拆成四张等宽卡片，重点全加粗等于没加粗 | 从整理好的文字里认出归属、先后、比较、交接，转成容器、带条件的箭头、对话示意、勾叉表、比例条；退回文字也要有根据 | [`tracks/html-build.md`](../tracks/html-build.md) |
-| **假视觉**：用图标阵列、渐变色块冒充"有图" | 每页先写视觉简报；实物、场景、案例去拿真图或生成并标注的概念图；图表从数据画，几何按数值算 | [`tracks/html-build.md`](../tracks/html-build.md) |
-| **AI 味**：飞轮、抓手、闭环，排比句和"不是……而是……" | 按真实编辑稿蒸馏出的规则改文案：短、具体、对事不对人；客户面的诊断页和 BD 页各有一套 | [`tracks/translate-and-qa.md`](../tracks/translate-and-qa.md) |
-| **改坏原文件**："小改一下"变成整份重做，页序、隐藏页、母版关系悄悄丢了 | 原生 PPTX 在自己的包里改：先冻结页面与属性范围，改完用属性白名单、隐藏备份比对、结构清单证明只改了授权的地方 | [`tracks/pptx-native.md`](../tracks/pptx-native.md) |
-| **没人逐页看**："测试通过"就交付 | 生成的 HTML 先过确定性审计（裁切、越界、缺字体、空白页），再逐页渲染看；PDF 无损截图且字体缺失即失败；原生 PPTX 用 PowerPoint / WPS 渲染每一页 | [`scripts/audit_html_slides.py`](../scripts/audit_html_slides.py)、[`tracks/translate-and-qa.md`](../tracks/translate-and-qa.md) |
+| **编故事**，为了填满模板凑数字、客户或结论 | 让每个结论都能追溯到材料。必要事实缺失时追问或把相关内容标为待定，保留约定的空白 | [`tracks/html-build.md`](../tracks/html-build.md) |
+| **文字堆叠**，整页加粗却看不出重点 | 按内容表达归属、先后、比较和交接。需要逐字阅读或查数时，保留原文或表格 | [`tracks/html-build.md`](../tracks/html-build.md) |
+| **图像误导**，用概念图证明真实事件 | 核实照片和截图的来源，标明生成的概念图，用真实数据计算图表比例 | [`tracks/html-build.md`](../tracks/html-build.md) |
+| **文案空泛**，套话盖过事实 | 按受众和授权范围调整措辞，保留原意和限定语。需要时可参考客户诊断与提案的编辑示例 | [`tracks/translate-and-qa.md`](../tracks/translate-and-qa.md) |
+| **改坏原文件**，丢失页序、隐藏页或母版关系 | 在副本上按授权页和属性修改。对照结构清单和允许改动的属性，复核具体对象，按需比对隐藏备份 | [`tracks/pptx-native.md`](../tracks/pptx-native.md) |
+| **漏看成品**，只凭测试结果就交付 | HTML 检查裁切、越界、字体和空白页。PDF 核对无损截图，PPTX 用目标应用渲染。逐页查看最终文件 | [`scripts/audit_html_slides.py`](../scripts/audit_html_slides.py)、[`tracks/translate-and-qa.md`](../tracks/translate-and-qa.md) |
 
 翻译、页码、字体这些看起来琐碎却常出事的地方也各有全量审计：翻译建源页 / 目标页映射并核对文本框完整性，页码查到 layout 和 master，字体解析中西文、字号、粗体和继承链。
 
@@ -37,14 +37,14 @@
 
 | 模式 | 适用任务 | 交付物 |
 | --- | --- | --- |
-| Generate | 从大纲、文档、图片或主题生成新演示 | 1920×1080 HTML（按要求单文件，或连同本地资源目录）；按要求再出无损 PDF，或从 HTML 制作可编辑 PPTX 伴生版 |
-| Native edit | 对已有 PPTX 做 reformat、翻译、文案打磨或修复；也包括在源 deck 自己的母版、版式和主题上新作一份 deck | 保持原生结构的 PPTX |
+| Generate | 从大纲、文档、图片或主题生成新演示 | 按需交付 1920×1080 HTML、无损 PDF 或 PPTX 伴生版。伴生版支持部分文字和表格编辑，SVG 图表转为图片 |
+| Native edit | 新建原生演示，或在已有 PPTX 的母版、版式和主题上扩页、调整样式、翻译、润色或修复 | 保持原生结构的 PPTX |
 | Audit / compare | 对比版本、顺序、翻译、字体、页码或渲染结果 | 只读报告，不修改源文件 |
 
 ```mermaid
 flowchart LR
     A[输入材料或 PPTX] --> B{选择模式}
-    B -->|Generate| C[论证型先建标题链 → 每页形状与主视觉 → 固定舞台 HTML]
+    B -->|Generate| C[按真实内容设计 → 制作 16:9 HTML]
     C --> D[审计 + 逐页看 → 交付 HTML / PDF，按需制作可编辑 PPTX 伴生版]
     B -->|Native edit| E[冻结页面和属性范围]
     E --> F[原生 PPTX 修改]
@@ -52,18 +52,19 @@ flowchart LR
     B -->|Audit| H[只读清单与差异报告]
 ```
 
-模式由请求决定：已有 PPTX 且要"保留原样 / 小改 / 交 PPTX"→ Native edit；PPTX 只是新 deck 的素材、接受 HTML / PDF 交付 → Generate；只要报告差异、不改任何东西 → Audit。交付格式不明时先问，不猜。
+已有 PPTX 要保留可编辑对象或原母版，走 Native edit。PPTX 只提供素材、交付 HTML 或 PDF，走 Generate。只要差异报告，走 Audit。原件用途或交付格式含糊且会影响后续编辑时，先确认。
 
 ## 一次生成大致怎么走
 
-1. **摘材料和主题**，只追问目的、长度、密度。
-2. **立故事线**：论证型 deck 先出标题链（每页一个带立场的标题 + 一行证据说明），用户确认后再动页；每页写清信息形状和主视觉，文字重的材料先过一遍"文字 → 画面"识别。
-3. **定风格**：给了主题就用，没给就出 3 张真正不同的预览页让用户选（12 套风格预设 + 34 套设计模板）。
-4. **生成 HTML**：固定 16:9 舞台，一套设计系统；图片真拿真做，不用占位。
-5. **验证**：确定性审计 → 逐页渲染看 → 需要 PDF 再导出并检查。
-6. **交付并改字**：`edit_texts.py` 把全部文字抽成一个 Markdown，改完写回、重新导出。
+1. **从材料开始。** 需求明确就直接做。核对每项主张的来源、单位、时间和限定语，按实际内容调整页数。
+2. **设计真实页面。** 选一页最能检验设计的内容，边排版边完善论证。你要求先审大纲时，按约定提交。关键结论未定时，先请你决定。
+3. **按需探索。** 需要模板或探索风格时，可查 12 套预设和 34 套 HTML 模板。指定了模板就直接用。你要比较方案时，按指定数量提供预览。论证、配图和文案等设计参考也可按需查阅。
+4. **制作 HTML。** 可以自写布局或使用随附的示例，按需加入翻页控制器。导出时，每个 `.slide` 都要能在 1920×1080 视口完整、稳定地单独显示。单文件交付时内嵌所需资源，多文件交付时附带本地资源。
+5. **检查交付文件。** 审计并逐页查看最终渲染，实测所需交互。按要求导出 PDF 或 PPTX 伴生版，分别核对成品和可编辑范围。
 
-完整步骤在 [`tracks/html-build.md`](../tracks/html-build.md)；[`SKILL.md`](../SKILL.md) 是入口，只放触发条件、不可妥协项、命令和路由。
+**后续改字可选。** 只有允许重写整份 HTML 时，才在副本上用 `edit_texts.py`。它把静态 HTML 中支持的文本叶子节点（如标题、段落、表格单元格）提取到 Markdown。提取时就会添加标识并重写 HTML。写回后核对覆盖范围，重新验证并按需导出。局部修改直接改指定位置。
+
+从 [`SKILL.md`](../SKILL.md) 进入。HTML 的导出要求和检查步骤见 [`tracks/html-build.md`](../tracks/html-build.md)。
 
 ## 安装
 
@@ -100,7 +101,7 @@ python scripts/check_env.py
 可以直接对代理说：
 
 ```text
-使用 deck-forge，把这份会议纪要做成 16:9 的顾问汇报。先给我标题链确认，再做页；导出无损 PDF。
+使用 deck-forge，把这份会议纪要做成 16:9 的顾问汇报，沿用公司品牌色，交付 HTML 和无损 PDF。
 ```
 
 ```text
@@ -108,7 +109,7 @@ python scripts/check_env.py
 ```
 
 ```text
-使用 deck-forge，这份 deck 的文案 AI 味太重，按客户面的规则改一遍，版式和事实不动。
+使用 deck-forge，参考客户提案的编辑示例，把这份演示里的套话改得具体一些，版式和事实不动。
 ```
 
 ```text
@@ -128,7 +129,11 @@ python scripts/check_env.py
 ## 审核与导出工具
 
 ```bash
-# 一条命令生成 report.json、逐页图片和对照拼图，输出到新目录。
+# 需要探索 HTML 模板时，列出简表或按标识查看完整元数据。
+python scripts/list_templates.py
+python scripts/list_templates.py coral grove
+
+# 预检记录原件信息。验证命令另存报告、逐页图片和拼图，分别使用新目录。
 python scripts/forge.py preflight before.pptx --out baseline
 python scripts/forge.py verify-html deck/index.html --out html-qa
 python scripts/forge.py verify-pptx after.pptx --source before.pptx --scope scope.json --out native-qa
@@ -143,7 +148,10 @@ python scripts/translate_pptx.py apply before.pptx translation.json translated.p
 python scripts/audit_html_slides.py deck/index.html
 python scripts/export_pdf.py deck/index.html deck/deck.pdf
 python scripts/export_pptx.py build deck/index.html deck/deck.pptx
-python scripts/edit_texts.py extract deck/index.html   # 改完 deck/index.texts.md 后 apply
+
+# 仅用于获准整稿重写的副本。编辑 Markdown 时保留标识，写回后重新验证和导出。
+python scripts/edit_texts.py extract deck/index.html
+python scripts/edit_texts.py apply deck/index.html deck/index.texts.md
 
 # 原生 PPTX：真实顺序、隐藏页、共享部件和翻译结构
 python scripts/audit_pptx_structure.py manifest deck.pptx
@@ -163,10 +171,10 @@ python tools/package_skill.py --ref HEAD --output deck-forge.zip
 ## 项目结构
 
 ```text
-SKILL.md                 根据交付物选择一份指南
+SKILL.md                 根据交付需求选择起始指南
 agents/                  技能在代理界面中的名称、简介和默认提示
 tracks/                  HTML 制作、原生 PPTX 修改、翻译与验收
-assets/                  HTML 模板、图表设计资料和风格库
+assets/                  可选的 HTML 骨架、设计参考、预设和模板
 scripts/                 生成、原生图表读写、渲染与审计
 
 开发用 Git 仓库另含

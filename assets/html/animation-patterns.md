@@ -1,6 +1,17 @@
 # Animation Patterns Reference
 
-Use this reference when generating presentations. Match animations to the intended feeling.
+Optional ideas for requested motion or a specific browser interaction. Follow the
+user's preferences and brand. Honor reduced motion and keep the content readable
+when animations are disabled.
+
+## Contents
+
+- Effect-to-feeling guide
+- Entrance animations
+- Background effects
+- Interactive effects
+- Static exports
+- Troubleshooting
 
 ## Effect-to-Feeling Guide
 
@@ -14,6 +25,9 @@ Use this reference when generating presentations. Match animations to the intend
 | **Editorial / Magazine** | Staggered text reveals, image-text interplay | Strong type hierarchy, pull quotes, grid-breaking layouts, serif headlines + sans body |
 
 ## Entrance Animations
+
+These examples use `.visible` for the active slide. Supply the matching final
+state for any custom effect, including the blur filter.
 
 ```css
 /* Fade + Slide Up (most versatile) */
@@ -48,6 +62,14 @@ Use this reference when generating presentations. Match animations to the intend
     filter: blur(10px);
     transition: opacity 0.8s, filter 0.8s var(--ease-out-expo);
 }
+
+.visible .reveal-scale,
+.visible .reveal-left,
+.visible .reveal-blur {
+    opacity: 1;
+    transform: none;
+    filter: none;
+}
 ```
 
 ## Background Effects
@@ -77,22 +99,30 @@ Use this reference when generating presentations. Match animations to the intend
 
 ## Interactive Effects
 
-The deliverable is a static screenshot PDF — hover/cursor effects (3D tilt, cursor trails, magnetic buttons) are invisible in it. Skip them; add only when the user explicitly asks for an in-browser HTML presentation experience.
+Hover and cursor effects can help a browser presentation. Make essential
+information accessible by keyboard and visible in a static capture.
 
-## Export Contract (export_pdf.py)
+## Static exports
 
-The PDF exporter neutralizes animations so screenshots always capture the final state:
+The [HTML guide](../../tracks/html-build.md) covers the full export contract.
+Keep layout transforms on a wrapper separate from entrance effects.
 
-- It globally deactivates CSS `transition`/`animation` (zero duration and delay), so entrance animations snap to their end state before capture.
-- It force-reveals elements matching `[class*="reveal"]`, `[data-reveal]`, `[data-anim]`, `.fade-in`, `.animate`, `.anim` (sets `opacity:1; transform:none; visibility:visible`).
-
-Therefore: name entrance-animation classes within this convention (`.reveal`, `.reveal-scale`, `.reveal-left`, `.reveal-blur`, or `data-reveal`/`data-anim` attributes). A hidden-by-default element with a name outside this list may be captured invisible.
+- **HTML audit and PDF.** CSS animation and transition durations and delays go
+  to zero. On the active slide, the tools force opacity and visibility and clear
+  transforms on descendants matching `[class*="reveal"]`, `[data-reveal]`,
+  `[data-anim]`, `.fade-in`, `.animate` or `.anim`. A blur filter, custom hidden
+  state or click-dependent chart may still obscure content.
+- **PPTX companion.** The exporter disables transitions and animations, switches
+  only `active` and `visible` on slides, and forces opacity and transform only on
+  `.reveal`. Hide controls separately for this export. Ensure every page is complete
+  without clicks or a controller callback. Verify the rendered PPTX separately,
+  including any requested full-slide images.
 
 ## Troubleshooting
 
 | Problem | Fix |
 |---------|-----|
-| Fonts not loading | Check Fontshare/Google Fonts URL; ensure font names match in CSS |
-| Animations not triggering | Verify the navigation controller adds `.visible`/`.active` to the `.slide` when switching pages |
-| Mobile issues | The whole stage scales with one `transform` — do not write breakpoint media queries; reduce particle count if needed |
+| Fonts not loading | Check font paths, family names and actual glyph coverage |
+| Animations not triggering | Check that the active slide matches the effect's final-state selector |
+| Mobile issues | Check the full composition at smaller sizes and simplify effects if needed |
 | Performance issues | Use `will-change` sparingly; prefer `transform`/`opacity` animations; throttle scroll handlers |

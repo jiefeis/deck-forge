@@ -1,17 +1,23 @@
 # HTML Presentation Template
 
-Reference architecture for generating slide presentations. Every presentation follows a fixed 16:9 stage model: slides are authored at 1920×1080 and the whole stage scales to fit the browser window.
+This optional starter pairs with [viewport-base.css](viewport-base.css) to meet the
+[HTML guide's export contract](../../tracks/html-build.md). It scales a 1920×1080 stage
+to fit the window. Custom layouts and controllers can meet the same contract.
 
 ## Contents
 
 - Base HTML structure
-- Required JavaScript features
+- Controller behavior and optional controls
 - Inline editing implementation
 - Reserved chrome class names
 - Image pipeline
 - Code quality and file structure
 
 ## Base HTML Structure
+
+For this example, place the stylesheet beside the HTML file or embed its rules for
+a self-contained file. Replace sample text and font choices with the actual content
+and available, licensed fonts. Keep all `.slide` elements in document order.
 
 ```html
 <!DOCTYPE html>
@@ -21,9 +27,7 @@ Reference architecture for generating slide presentations. Every presentation fo
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Presentation Title</title>
 
-    <!-- Fonts: Fontshare/Google Fonts by default; brand or local fonts when
-         brand, offline delivery, or CJK glyph coverage requires them -->
-    <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=...">
+    <link rel="stylesheet" href="viewport-base.css">
 
     <style>
         /* ===========================================
@@ -31,7 +35,7 @@ Reference architecture for generating slide presentations. Every presentation fo
            Change these to change the whole look
            =========================================== */
         :root {
-            /* Colors — from chosen style preset */
+            /* Example colors */
             --bg-primary: #0a0f1c;
             --bg-secondary: #111827;
             --text-primary: #ffffff;
@@ -59,8 +63,6 @@ Reference architecture for generating slide presentations. Every presentation fo
            BASE STYLES
            =========================================== */
         * { margin: 0; padding: 0; box-sizing: border-box; }
-
-        /* --- PASTE viewport-base.css CONTENTS HERE --- */
 
         /* ===========================================
            ANIMATIONS
@@ -167,61 +169,55 @@ Reference architecture for generating slide presentations. Every presentation fo
 </html>
 ```
 
-## Required JavaScript Features
+## Controller behavior and optional controls
 
-Every presentation must include:
+The sample `SlidePresentation` class scales `#deckStage` and switches `active` and
+`visible` on the current slide. The wrappers and class implementation are local
+to this example. The exporters enumerate `.slide` elements. For compatibility
+with both PDF and PPTX, let `.slide.active` or `.slide.visible` alone show the
+complete target page at (0, 0) in a 1920×1080 capture.
 
-1. **SlidePresentation Class** — Main controller with:
-   - Keyboard navigation (arrows, space, page up/down)
-   - Touch/swipe support
-   - Mouse wheel navigation
-   - Optional progress indicator or page count, kept outside the slide stage
-
-2. **Stage Scaling** — For fixed 16:9 presentation behavior:
-   - Keep all slides at 1920×1080 inside `.deck-stage`
-   - Scale the whole stage with one transform
-   - Letterbox/pillarbox as needed; never reflow slide content per device
-   - Reserve space for visible viewer controls before computing the scale;
-     chrome must sit outside the authored slide, including at smaller windows.
-   - Preserve native Enter/Space on controls and editing keys in text inputs.
-     Global slide shortcuts ignore interactive/editable targets, IME composition
-     and modifier shortcuts. Optional `.deck-controls button#prev` and
-     `.deck-controls button#next` retain arrow, PageUp/PageDown, and Home/End
-     navigation after a click; Enter/Space still activate the button natively.
-     Expose the page count as a polite live status and mark unavailable
-     previous/next actions at deck boundaries.
-
-3. **Optional Enhancements** (match the requested output: HTML preserves interaction; PDF is static. Add hover/cursor effects only when they help the requested browser experience):
-   - Particle system background (canvas)
-   - Counter animations
-
-4. **Inline Editing** (NOT included by default; add only when the user explicitly asks for in-browser click-to-edit):
-   - Edit toggle button (hidden by default, revealed via hover hotzone or `E` key)
-   - Auto-save to localStorage
-   - Export/save file functionality
-   - See "Inline Editing Implementation" section below
+- The sample supports arrows, PageUp/PageDown, Home/End and background Space.
+  `setupTouchNav()` is a stub. Add swipe or wheel input only if useful for the
+  browser experience. Static exports need a complete view without interaction.
+- Keep viewer controls clear of the slide at large and small window sizes.
+  This scaler reserves space for visible `.deck-controls`. If adding controls,
+  wire their actions, mark unavailable actions at the first and last slides
+  and expose any page count as a polite live status.
+- Preserve keyboard focus, native Enter/Space activation and text editing.
+  The sample skips handled events, IME composition, Alt/Ctrl/Meta shortcuts
+  and interactive targets, with one exception. Focused `.deck-controls button#prev`
+  and `button#next` inside the same controls still accept arrows, PageUp/PageDown
+  and Home/End after a click. Test these behaviors with the actual controls.
+- For a PPTX companion, hide controls separately at capture time and check
+  the stage still fills the viewport. The companion exporter does not apply
+  the PDF exporter's stage reset or control filters.
 
 ## Inline Editing Implementation
 
-Inline editing is NOT included by default; add it only when the user explicitly asks for in-browser click-to-edit. The [HTML build track](../../tracks/html-build.md) describes the bundled Markdown text round-trip. Do not ask the user about it during the pre-generation Q&A. If the user does ask for it, the snippets below cover the toggle UI; the `editor` object they call (`editor.toggleEditMode()`, `editor.isActive`) is NOT defined here — implement it yourself (contenteditable toggling on text nodes, localStorage persistence, a save/export action).
+Add click-to-edit only on explicit request. The [HTML build guide](../../tracks/html-build.md)
+also describes a separate Markdown round-trip for supported text leaves. The snippets
+below illustrate a toggle only. Supply the `editor` object, editable fields, persistence
+and a save or export action if implementing this feature.
 
 If that save/export collects text from more than one slide, it must not read it by on-screen visibility. Inactive slides are hidden with `visibility:hidden` (`viewport-base.css`), and `element.innerText` returns `''` for a `visibility:hidden` element, so an `innerText` harvest run from slide 1 collects empty strings for the other slides and silently blanks them on save — a data-loss bug a computed-style check will not catch. Read from the editor's own data model, or use `textContent` over every slide regardless of active state; `textContent` keeps the text under any CSS hiding but drops the line breaks `innerText` would give, so preserve newline semantics for multi-line fields. Acceptance: after saving an edit made on slide 1, reopen the actually-written file (not the live DOM or `localStorage`, which can mask a file that never updated) and confirm slide 1's new text is present and slides 2..N are intact; a cancelled or failed save must not report success, and a downloaded copy must be labelled an export, not the saved source.
 
-**Do NOT use CSS `~` sibling selector for hover-based show/hide.** The CSS-only approach (`edit-hotzone:hover ~ .edit-toggle`) fails because `pointer-events: none` on the toggle button breaks the hover chain: user hovers hotzone -> button becomes visible -> mouse moves toward button -> leaves hotzone -> button disappears before click.
-
-**Required approach: JS-based hover with 400ms delay timeout.**
+**Optional hover pattern.** With `.edit-hotzone:hover ~ .edit-toggle`, leaving the
+hotzone can hide the button before the pointer reaches it. This example gives the
+pointer 400 ms to cross the gap. Other timings and a persistent button also work.
+Make the control visible on keyboard focus and usable without hover. If adding a
+shortcut, preserve the same keyboard and composition behavior as navigation.
 
 HTML:
 ```html
 <div class="edit-hotzone"></div>
-<button class="edit-toggle" id="editToggle" title="Edit mode (E)">✏️</button>
+<button class="edit-toggle" id="editToggle" aria-label="Edit mode" title="Edit mode (E)">✏️</button>
 ```
 
-CSS (visibility controlled by JS classes only):
+CSS for the example
+
 ```css
-/* Do NOT use CSS ~ sibling selector for this!
-   pointer-events: none breaks the hover chain.
-   Must use JS with delay timeout. */
+/* Keep the toggle available while the pointer moves from the hotzone. */
 .edit-hotzone {
     position: fixed; top: 0; left: 0;
     width: 80px; height: 80px;
@@ -229,11 +225,13 @@ CSS (visibility controlled by JS classes only):
     cursor: pointer;
 }
 .edit-toggle {
+    position: fixed; top: 16px; left: 16px;
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.3s ease;
     z-index: 10001;
 }
+.edit-toggle:focus-visible,
 .edit-toggle.show,
 .edit-toggle.active {
     opacity: 1;
@@ -241,7 +239,7 @@ CSS (visibility controlled by JS classes only):
 }
 ```
 
-JS (three interaction methods):
+JavaScript for the example
 ```javascript
 // 1. Click handler on the toggle button
 document.getElementById('editToggle').addEventListener('click', () => {
@@ -276,33 +274,34 @@ hotzone.addEventListener('click', () => {
     editor.toggleEditMode();
 });
 
-// 4. Keyboard shortcut (E key, skip when editing text)
+// 4. Optional E shortcut. Preserve text entry, composition and native controls.
 document.addEventListener('keydown', (e) => {
-    if ((e.key === 'e' || e.key === 'E') && !e.target.getAttribute('contenteditable')) {
-        editor.toggleEditMode();
-    }
+    if (e.defaultPrevented || e.isComposing || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.target.closest?.('button,a,input,textarea,select,[contenteditable],[role="button"],[role="textbox"],[role="slider"]')) return;
+    if (e.key === 'e' || e.key === 'E') editor.toggleEditMode();
 });
 ```
 
 ## Reserved Chrome Class Names
 
-`scripts/export_pdf.py` hides presentation chrome during PDF export with `display:none !important`. The reserved names (copied from its `EXPORT_CSS`):
+The HTML audit and `scripts/export_pdf.py` hide these selectors with
+`display:none !important`. Each name applies independently, even inside a slide.
 
 - Classes: `.deck-controls`, `.deck-control`, `.deck-nav`, `.deck-navigation`, `.deck-progress`, `.progress`, `.progress-bar`, `.slide-nav`, `.slide-counter`, `.page-counter`, `.nav-dots`, `.edit-toggle`, `.edit-hotzone`, `.edit-mode-banner`, `.boot-check`, `.no-export`, `.no-print`
 - Attribute: `[data-export-hide]`
 
-Rules:
-
-- Use these names ONLY for chrome that must disappear from the PDF (navigation, counters, edit UI).
-- NEVER use them for design elements inside a slide — a KPI bar named `.progress-bar` or a poster trim named `.progress` silently vanishes from the delivered PDF.
-- For compositional elements that look like progress bars (e.g. a persistent bottom strip that is part of the poster design), use a non-reserved name such as `.poster-trim`.
-- Conversely, `[data-export-hide]` / `.no-export` are the sanctioned way to mark anything else that must not appear in the PDF.
+Reserve these names for controls and content to omit from audit and PDF captures.
+A KPI bar named `.progress-bar` or a poster trim named `.progress` silently disappears.
+Choose a name such as `.poster-trim` for visible content. Use `[data-export-hide]`
+or `.no-export` for additional exclusions. Check PPTX captures separately, including
+`--image-only`. See [animation patterns](animation-patterns.md) for reveal selectors
+whose transforms can also change on export.
 
 ## Image Pipeline (For Planned Visuals)
 
-Process supplied, sourced, or generated images when the visual brief calls for
-them. Text-only input is not a reason to skip planned images; follow
-[visual evidence](../design/visual-evidence.md) before final HTML composition.
+Use these examples when a page needs supplied, sourced or generated images.
+For help with sourcing, provenance or annotations, consult the optional
+[visual evidence guide](../design/visual-evidence.md).
 
 **Dependency:** `pip install Pillow`
 
@@ -349,7 +348,7 @@ def resize_for_display(input_path, output_path, display_w, display_h,
 Do not resize based on file size alone. A 1MB chart can need more pixels than a
 10MB photo because thin lines and text must survive the final 2× PDF capture.
 
-Save processed images with `_processed` suffix. Never overwrite originals.
+Save processed images separately, for example with a `_processed` suffix. Never overwrite originals.
 
 ### Image Placement
 
@@ -364,7 +363,7 @@ single HTML file. Keep source/license notices available in either form:
 ```css
 .slide-image {
     max-width: 100%;
-    max-height: 400px; /* fixed px — no viewport units inside the fixed 1920×1080 stage */
+    max-height: 400px; /* Example size on this 1920×1080 stage */
     object-fit: contain;
     border-radius: 8px;
 }
@@ -378,7 +377,8 @@ single HTML file. Keep source/license notices available in either form:
 }
 ```
 
-**Adapt border/shadow colors to match the chosen style's accent.** Never repeat the same image on multiple slides (except logos on title + closing).
+Adapt borders and shadows to the design. Reuse an image when it helps the reader
+compare details, recognize a subject or follow a sequence.
 
 **Placement patterns:** Logo centered on title slide. Screenshots in two-column layouts with text. Full-bleed images as slide backgrounds with text overlay (use sparingly).
 
@@ -386,23 +386,26 @@ single HTML file. Keep source/license notices available in either form:
 
 ## Code Quality
 
-**Comments:** Every section needs clear comments explaining what it does and how to modify it.
+Comment on non-obvious layout, export or interaction choices.
 
 **Accessibility:**
 - Semantic HTML (`<section>`, `<nav>`, `<main>`)
 - Keyboard navigation works fully
 - ARIA labels where needed
-- `prefers-reduced-motion` support (included in viewport-base.css)
+- Respect `prefers-reduced-motion`. The starter shortens durations. Check delays and
+  any custom effects as well. Test browser printing separately if requested.
 
 ## File Structure
 
-Single presentations:
+For a single-file delivery, embed styles, scripts, fonts and other required assets
+in `presentation.html`. A folder delivery can use relative files, for example
+
 ```
-presentation.html    # Self-contained, all CSS/JS inline
-assets/              # Images only, if any
+presentation.html
+assets/              # Local images, fonts, CSS or JS
 ```
 
-Multiple presentations in one project:
+Multiple presentations in one project can use separate asset folders.
 ```
 [name].html
 [name]-assets/

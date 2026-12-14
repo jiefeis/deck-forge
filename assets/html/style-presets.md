@@ -1,8 +1,11 @@
 # Style Presets Reference
 
-Curated visual styles for deck-forge. Each preset is inspired by real design references — no generic "AI slop" aesthetics. Abstract shapes describe the preset's background decoration; they do not restrict content imagery. Use relevant photos, screenshots, charts, diagrams, and illustrations per [visual evidence](../design/visual-evidence.md).
+These 12 presets are optional. Open a named preset directly or consult them for
+style exploration. User and brand choices take priority. Background motifs leave
+room for photos, screenshots, charts, diagrams and illustrations that serve the content.
 
-**Viewport CSS:** For mandatory base styles, see [viewport-base.css](viewport-base.css). Include in every presentation.
+The [base CSS](viewport-base.css) is an optional starter. Custom layouts follow
+the [HTML guide's export contract](../../tracks/html-build.md).
 
 ## Contents
 
@@ -10,7 +13,7 @@ Curated visual styles for deck-forge. Each preset is inspired by real design ref
 - Light themes: Notebook Tabs, Pastel Geometry, Split Pastel, Vintage Editorial
 - Specialty themes: Neon Cyber, Terminal Green, Swiss Modern, Paper & Ink
 - Font pairing quick reference
-- Generic-pattern exclusions
+- Common pitfalls
 - CSS gotchas
 
 ---
@@ -164,7 +167,7 @@ Curated visual styles for deck-forge. Each preset is inspired by real design ref
 - Paper container with subtle shadow
 - Colorful section tabs on right edge (vertical text)
 - Binder hole decorations on left
-- Tab text uses a fixed size calibrated to the 1920×1080 stage: `font-size: 18px` (no viewport units — the whole stage scales via transform)
+- In the uniformly scaled version, the tabs use `font-size: 18px` on a 1920×1080 stage.
 
 ---
 
@@ -253,7 +256,7 @@ Curated visual styles for deck-forge. Each preset is inspired by real design ref
 - Abstract geometric shapes (circle outline + line + dot)
 - Bold bordered CTA boxes
 - Witty, conversational copy style
-- **No illustrations—only geometric CSS shapes**
+- Geometric CSS shapes keep the background quiet enough for content illustrations.
 
 Full design system in this direction: bold-template-pack template `long-table`.
 
@@ -332,15 +335,17 @@ Full design system in this direction: bold-template-pack template `soft-editoria
 
 ---
 
-## DO NOT USE (Generic AI Patterns)
+## Common pitfalls
 
-**Fonts:** Inter, Roboto, Arial, system fonts as display
-
-**Colors:** `#6366f1` (generic indigo), purple gradients on white
-
-**Layouts:** Everything centered, generic hero sections, identical card grids
-
-**Decorations:** Realistic illustrations, gratuitous glassmorphism, drop shadows without purpose
+- **Type.** Defaulting to Inter, Roboto, Arial or a system font without checking
+  the real headline can flatten the hierarchy. When the brand specifies a face,
+  test weight, line breaks and glyph coverage with the actual copy.
+- **Color.** Indigo (`#6366f1`) or purple gradients on white can compete with the
+  data. Check contrast and give color-coded distinctions a second cue.
+- **Layout.** Centered heroes and identical card grids can hide sequence or
+  priority. See whether readers can identify the main point.
+- **Decoration.** Realistic illustrations can look like evidence. Label concepts
+  clearly and check that glass effects or shadows keep text legible.
 
 ---
 
