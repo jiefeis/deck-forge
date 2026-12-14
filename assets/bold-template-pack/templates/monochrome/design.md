@@ -309,7 +309,7 @@ Italic is used exclusively in Lora (pull-quote body) and not in Jost. Underline 
 
 ### Canvas System
 
-Every slide is exactly 1920×1080px. The skill's fixed-stage scaler (viewport-base.css) handles centering and scaling. The source's entrance-animation vocabulary (`data-anim`/`data-delay`) translates to the deck's `.reveal` + `.slide.visible` convention per the Fixed-Stage Policy.
+Every slide is exactly 1920×1080px. The optional starter (viewport-base.css with html-template.md) or your own scaler handles centering and scaling. The source's entrance-animation vocabulary (`data-anim`/`data-delay`) translates to the deck's `.reveal` + `.slide.visible` convention per the Fixed-Stage Policy.
 
 ### Padding and Gap Scale
 

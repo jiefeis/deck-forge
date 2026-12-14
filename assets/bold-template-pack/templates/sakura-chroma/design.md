@@ -425,7 +425,7 @@ Line-height: tight on display (0.84–0.94), generous on body (1.4–1.5), tight
 ## Layout
 
 ### Canvas System
-Every slide is exactly 1920×1080px; the skill's fixed-stage scaler (viewport-base.css) handles centering and scaling. (The source template targeted `100vw × 100vh` — source history only.) The deck is wrapped in a `.deck` grid with a centered `.stage` filling the viewport. Each `.slide` is absolutely positioned inset 0 with opacity 0; only the `.active` slide has opacity 1. Transitions are 280ms ease opacity fades. Navigation is JS-driven via arrow keys, space, PageUp/Down, Home/End, and touch swipe.
+Every slide is exactly 1920×1080px; the optional starter (viewport-base.css with html-template.md) or your own scaler handles centering and scaling. (The source template targeted `100vw × 100vh` — source history only.) The deck is wrapped in a `.deck` grid with a centered `.stage` filling the viewport. Each `.slide` is absolutely positioned inset 0 with opacity 0; only the `.active` slide has opacity 1. Transitions are 280ms ease opacity fades. Navigation is JS-driven via arrow keys, space, PageUp/Down, Home/End, and touch swipe.
 
 ### Frame Inset Pattern
 Most content slides follow a frame-inset pattern: a `.frame` div sits inset from the slide edges by `{spacing.frame-inset}` (69px) on top/left/right and `{spacing.frame-inset-bottom}` (76px) at bottom (to clear the page number). Author those px values; the source's `clamp(36px, 3.6vw, 72px)` / `clamp(72px, 7vh, 110px)` is source history. Inside the frame, a topbar pattern (title + meta-label + 1.5px ink rule) sits above a body region.

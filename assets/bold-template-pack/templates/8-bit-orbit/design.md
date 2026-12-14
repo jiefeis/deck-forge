@@ -363,7 +363,7 @@ Tektur should always feel **planted** — left-aligned, generous line-height, ne
 ## Layout
 
 ### Canvas System
-Every slide is exactly 1920×1080px. The skill's fixed-stage scaler (viewport-base.css) handles centering and scaling.
+Every slide is exactly 1920×1080px. The optional starter (viewport-base.css with html-template.md) or your own scaler handles centering and scaling.
 
 Default slide padding is `32px 77px`. The inner `slide-content` caps at `max-width: 1200px` and centers, so content keeps editorial column width while the colored background fills the stage.
 

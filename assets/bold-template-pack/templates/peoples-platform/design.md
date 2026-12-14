@@ -527,7 +527,7 @@ Archivo Narrow is always weight 400 or 500. Never use it at display sizes. It is
 ## Layout
 
 ### Canvas System
-Every slide is 1920×1080px. The skill's fixed-stage scaler (viewport-base.css) handles scaling. All content is absolutely positioned or uses CSS grid — no scrolling.
+Every slide is 1920×1080px. The optional starter (viewport-base.css with html-template.md) or your own scaler handles centering and scaling. All content is absolutely positioned or uses CSS grid — no scrolling.
 
 ### Gutter System
 - **Slide gutter** (90px left/right): The standard edge padding for most content sections.
@@ -700,7 +700,7 @@ The diamond bullet marker, the rotated rubber stamp, the inset cream frame, the 
 
 ## Known Gaps
 
-- Slide navigation and scaling come from the skill's fixed-stage model (viewport-base.css plus the deck's inline controller), not an external script.
+- Slide navigation and scaling can use the optional starter (viewport-base.css with html-template.md) or your own self-contained fixed-stage scaler and navigation, not an external script.
 - The orange ribbon on data slides is implemented with static repeated text — there is no JavaScript marquee animation. At 1920px width, the text wraps naturally; for longer strings, manually duplicate the text.
 - The grain overlay uses `mix-blend-mode: multiply`. This requires a semi-transparent background or a parent with a visible fill to produce the texture effect — on pure white or pure black surfaces the effect may be invisible.
 - Speaker notes are embedded as a `<script type="application/json">` block in the template — this data is presentational, not part of the design system, and is not captured in these tokens.

@@ -667,7 +667,7 @@ ZCOOL XiaoWei is the only CDN-loadable Chinese face that captures the "high-cont
 
 ## Known Gaps
 
-- Canvas scaling comes from the skill's fixed-stage model (viewport-base.css transform), not an external web component.
+- Canvas scaling comes from the optional starter (viewport-base.css with html-template.md) or your own fixed-stage scaler, not an external web component.
 - The film-grain overlay uses a data-URI SVG with `feTurbulence`. Some browsers (older Safari) render the noise inconsistently or skip it in PDF export.
 - DM Serif Display has only weight 400. There is no bold or italic variant available — the system has no fallback weight scale and depends on size alone for hierarchy.
 - The pink halo text-shadow uses fixed 80px and 120px blur values. At very small viewport scales, the glow may dominate the type; at very large scales, the glow may appear weak.

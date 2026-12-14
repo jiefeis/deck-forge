@@ -363,7 +363,7 @@ Line-height collapses at the top: display-hero / vbig-numeral at 0.92, display-c
 ## Layout
 
 ### Canvas System
-The canvas is exactly 1920×1080px with hidden overflow; the skill's fixed-stage scaler (viewport-base.css) handles centering and scaling. Each `.slide` is absolutely positioned to fill the stage; one slide carries `.active` (opacity 1, pointer-events auto) at a time. Transitions are 280ms opacity fades.
+The canvas is exactly 1920×1080px with hidden overflow; the optional starter (viewport-base.css with html-template.md) or your own scaler handles centering and scaling. Each `.slide` is absolutely positioned to fill the stage; one slide carries `.active` (opacity 1, pointer-events auto) at a time. Transitions are 280ms opacity fades.
 
 A `.stage` wrapper sits inside `.deck` (`position: fixed; inset: 0`) and provides the cream background plus the permanent `::before` graph-paper grid.
 

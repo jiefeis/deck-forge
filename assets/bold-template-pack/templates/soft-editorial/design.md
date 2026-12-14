@@ -628,7 +628,7 @@ The serif body switch (Work Sans → Noto Serif SC) is the most consequential ch
 
 ## Known Gaps
 
-- Slide scaling and navigation come from the skill's fixed-stage model (viewport-base.css plus the deck's inline controller), not an external script.
+- Slide scaling and navigation can use the optional starter (viewport-base.css with html-template.md) or your own self-contained fixed-stage scaler and navigation, not an external script.
 - Cormorant Garamond and Work Sans both load from Google Fonts. If fonts fail, the serif falls back to Garamond/serif and the sans falls back to Helvetica/sans-serif; the editorial character degrades significantly without Cormorant.
 - The full-bleed closer slide is the only place where a pastel covers the entire canvas. The pattern is intentional but should be used sparingly — every closer at full pink would diminish the cream-as-default identity.
 - The five pastels (`{colors.pink}`, `{colors.lemon}`, `{colors.blush}`, `{colors.sage}`, `{colors.lilac}`) are listed as semantically interchangeable, but the source template uses lemon = yes / blush = partial / pink = no inside the matrix layout. New decks may follow or ignore this convention.

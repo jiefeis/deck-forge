@@ -679,7 +679,7 @@ The 540px section-divider numeral pattern is one of the system's strongest momen
 
 ## Known Gaps
 
-- Slide scaling and navigation come from the skill's fixed-stage model (viewport-base.css plus the deck's inline controller), not an external script.
+- Slide scaling and navigation can use the optional starter (viewport-base.css with html-template.md) or your own self-contained fixed-stage scaler and navigation, not an external script.
 - All four font families (Stardos Stencil, Bowlby One, Barlow Condensed, Inter) load from Google Fonts. If fonts fail, fallbacks (serif, sans-serif, Helvetica, Arial) lose the stencil and condensed personality entirely.
 - Stardos Stencil is a single-weight typeface — there is no weight axis. The system uses font-weight: 700 as a label but the face actually has only one weight; specifying 400 in the quote-text token renders nearly identically.
 - Bowlby One appears in exactly one place (the 320px quote-mark). It is a heavyweight asset for a single glyph; if the quote panel is unused, Bowlby One is dead weight in the font load.

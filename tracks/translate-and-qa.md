@@ -67,7 +67,11 @@ and full unchanged term. Read the result even on success. Other languages requir
 ## Read-only comparison
 
 Identify both versions by content and SHA-256. Leave inputs untouched. Keep fixes for a separate scoped edit.
-Run `python scripts/forge.py verify-pptx target.pptx --source source.pptx --out scratch/compare`.
+For an ordinary version comparison run `python scripts/forge.py verify-pptx target.pptx --source source.pptx --out scratch/compare`.
+Without `--target-language`, its PASS covers only the checks that ran and leaves translation checks `not-run`.
+For a read-only translation review, also run the strict ID-mapped check from
+[Verify the saved translation](#verify-the-saved-translation) for the actual target language (`en` or `zh`)
+and reviewed exceptions while keeping both inputs untouched, rendered on the same engine, and hash-verified.
 Review manifests, structural and property differences and rendered evidence. A nonzero exit may signal
 real differences or a tool failure. Map by ID and corroborate shifted pages with titles, content and renders.
 Distinguish physical order, visible sequence, displayed numbers and hidden flags. Use `--backup-map N:M`

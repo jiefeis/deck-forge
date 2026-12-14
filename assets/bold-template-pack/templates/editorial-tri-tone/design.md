@@ -415,7 +415,7 @@ JetBrains Mono label tracking is always positive and varies by use: 0.10em for d
 ## Layout
 
 ### Canvas System
-Every slide is exactly 1920×1080px. The skill's fixed-stage scaler (viewport-base.css) handles centering and scaling.
+Every slide is exactly 1920×1080px. The optional starter (viewport-base.css with html-template.md) or your own scaler handles centering and scaling.
 
 ### Gutter System
 - **Chrome gutter** (64px left/right): Used by footer chrome and most content edges.

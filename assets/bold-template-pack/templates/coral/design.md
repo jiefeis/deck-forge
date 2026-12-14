@@ -410,7 +410,7 @@ Line-height is uniformly tight at the top of the scale: Bebas elements at 0.9–
 ## Layout
 
 ### Canvas System
-Every slide is exactly 1920×1080px. The skill's fixed-stage scaler (viewport-base.css) handles centering and scaling.
+Every slide is exactly 1920×1080px. The optional starter (viewport-base.css with html-template.md) or your own scaler handles centering and scaling.
 
 The system has **no universal chrome bar**. Each slide is its own self-contained composition with its own padding, region structure, and color treatment.
 

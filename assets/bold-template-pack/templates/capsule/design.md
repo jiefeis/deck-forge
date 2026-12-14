@@ -374,7 +374,7 @@ Line-height tightens at scale: `{typography.display}` at 0.9, `{typography.headl
 ## Layout
 
 ### Canvas System
-Every slide is exactly 1920×1080px. The skill's fixed-stage scaler (viewport-base.css) handles centering and scaling; all sizes are baked to stage pixels. Each `.slide` is absolutely positioned to fill the stage, with one slide carrying `.active` at a time.
+Every slide is exactly 1920×1080px. The optional starter (viewport-base.css with html-template.md) or your own scaler handles centering and scaling; all sizes are baked to stage pixels. Each `.slide` is absolutely positioned to fill the stage, with one slide carrying `.active` at a time.
 
 ### Padding and Gap Scale
 | Token | Value | Use |

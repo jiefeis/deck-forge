@@ -411,7 +411,7 @@ Archivo Black has a line-height of 0.92 — headlines overlap their own cap-heig
 ## Layout
 
 ### Canvas System
-Every slide is exactly 1920×1080px in a fixed, non-scrolling viewport. The skill's fixed-stage scaler (viewport-base.css) handles centering and scaling.
+Every slide is exactly 1920×1080px in a fixed, non-scrolling viewport. The optional starter (viewport-base.css with html-template.md) or your own scaler handles centering and scaling.
 
 ### Gutter System
 - **Chrome gutter** (64px left/right): Used by topbar and slide-meta only.

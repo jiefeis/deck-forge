@@ -536,7 +536,7 @@ The negative letter-spacing (-0.005 to -0.05em) scales with display size in this
 
 ## Known Gaps
 
-- Canvas scaling comes from the skill's fixed-stage model (viewport-base.css transform), not an external web component.
+- Canvas scaling comes from the optional starter (viewport-base.css with html-template.md) or your own fixed-stage scaler, not an external web component.
 - Photo regions use stylized CSS-generated noise textures (radial + diagonal stripe gradients) as placeholders. Real photography must be inserted by replacing the `.photo` cell contents with an `<img>` and ensuring the surrounding panel colors complement the photo's negative space.
 - The QR-pattern tile is decorative — the 5×5 grid of squares does not encode a real scannable code. Real QR codes would need a separate SVG generated externally.
 - Bar chart heights are set via inline `style="height: XX%"` declarations on each bar fill. There is no data-binding layer.

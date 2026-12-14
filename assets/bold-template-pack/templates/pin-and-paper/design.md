@@ -636,7 +636,7 @@ Long Cang and LXGW WenKai are visually adjacent — both carry handwritten kaish
 
 ## Known Gaps
 
-- Canvas scaling comes from the skill's fixed-stage model (viewport-base.css transform), not an external web component.
+- Canvas scaling comes from the optional starter (viewport-base.css with html-template.md) or your own fixed-stage scaler, not an external web component.
 - The pin illustrations are embedded as inline SVG symbol definitions at the top of the document. New slides that need pin illustrations must reference them via `<use href="#pin">` or `<use href="#pin-open">` — and the symbol definitions must be present in the document.
 - The fractal-noise grain overlay uses a data-URI SVG with `feTurbulence`. Some browsers (especially older Safari versions) may render the noise inconsistently or skip it during PDF export.
 - The Caveat font carries hand-script ligatures and may render inconsistently between operating systems. Default fallback is `cursive` which varies wildly across systems.
